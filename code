@@ -3942,6 +3942,7 @@ function tbl12.RagKickAll()
         end
         task.wait(0.1)
     end
+
     task.wait(0.3)
 
     for _, targetPlayer in ipairs(allPlayers) do
@@ -4373,6 +4374,7 @@ local Tabs = {
     Fun = Window:AddTab("Fun", "smile"),
     Lag = Window:AddTab("Lag", "activity"),
     Anti = Window:AddTab("Anti", "shield"),
+    GrabControl = Window:AddTab("Grab Control", "hand"),
     Pallets = Window:AddTab("Pallets", "package"),
     FOX = Window:AddTab("FOX", "crosshair"),
     Misc = Window:AddTab("Misc", "settings-2"),
@@ -4741,6 +4743,7 @@ do
             tbl9.PauseGucciRG = v
         end,
     })
+
     value22:AddButton({
         Text = "Fix Gucci Remover",
         Tooltip = "Fixes Remove Gucci bugs if it's not working",
@@ -4774,57 +4777,6 @@ do
         Func = function()
             local cframe = CFrame.new
             tbl12.BlackHole(workspace.Map.AlwaysHereTweenedObjects.Ocean.Object.ObjectModel:GetChildren()[22], cframe(4294967296, 2147483648, 2147483648))
-        end,
-    })
-
-    local poseBox = Tabs.Fun:AddRightGroupbox("Pose")
-    makePlayerDropdown(poseBox, "PoseTargets", SelectedPlayersAC)
-
-    local poseNames = {}
-    for name in pairs(AutoClickerPoses) do
-        table.insert(poseNames, name)
-    end
-    table.sort(poseNames)
-
-    poseBox:AddDropdown("PoseSelect", {
-        Text = "Pose",
-        Values = poseNames,
-        Default = "Default",
-        Searchable = true,
-        Callback = function(v)
-            if type(v) == "string" and AutoClickerPoses[v] then
-                SelectedPoseName = v
-                tbl12.LoadACPreset(AutoClickerPoses[v])
-            end
-        end,
-    })
-
-    poseBox:AddToggle("PoseToggle", {
-        Text = "Pose On/Off",
-        Default = false,
-        Callback = function(v)
-            tbl8.AutoClicker = v
-            if not v and tbl12.CleanupAutoClicker then
-                tbl12.CleanupAutoClicker()
-            end
-        end,
-    })
-    poseBox:AddToggle("RagdollInAC", {
-        Text = "Ragdoll (Palette)",
-        Default = true,
-        Tooltip = "PalletLightBrown RagdollRSC",
-        Callback = function(v)
-            tbl8.RagdollInAC = v
-        end,
-    })
-
-    poseBox:AddButton({
-        Text = "Create Clone",
-        Tooltip = "Creates a physical YouDecoy clone you can grab (see Clone Character groupbox)",
-        Func = function()
-            if tbl12.CloneCharacter and tbl12.CloneCharacter.Create then
-                tbl12.CloneCharacter.Create()
-            end
         end,
     })
 
@@ -4985,11 +4937,13 @@ do
         Joints = {},
         OrigC0 = {},
         BaseCFrame = nil,
-        Poses = {},
-        SaveFile = "FTAP_CC_Poses.json",
         MoveConn = nil,
         MoveTarget = nil,
-        Config = { PosX = 0, PosY = 0, PosZ = 0, RotY = 0, Scale = 1, Head = 0, LeftArm = 0, RightArm = 0, LeftLeg = 0, RightLeg = 0 },
+        LastMoveTarget = nil,
+        LastRot = {},
+        LastSig = nil,
+        PoseActive = false,
+        Config = { PosX = 0, PosY = 0, PosZ = 0, RotY = 0, Scale = 1 },
     }
 
     local jointPartNames = {
@@ -5001,17 +4955,7 @@ do
     }
 
     local function ccNotify(text)
-        Library:Notify({ Title = "Clone Character", Description = text, Time = 2 })
-    end
-
-    local function ccApplyJoint(key)
-        local motor = CC.Joints[key]
-        local orig = CC.OrigC0[key]
-        if not motor or not orig or not motor.Parent then return end
-        local angle = tonumber(CC.Config[key]) or 0
-        pcall(function()
-            motor.C0 = orig * CFrame.Angles(math.rad(angle), 0, 0)
-        end)
+        Library:Notify({ Title = "Grab Control", Description = text, Time = 2 })
     end
 
     local function ccStopMove()
@@ -5046,47 +4990,65 @@ do
         end)
     end
 
+    local function ccRootTarget()
+        local cfg = CC.Config
+        local off = tbl9.AutoClickerOffset or CFrame.new(0, 0, -5)
+        local torsoRot = tbl7.ACRotation.Torso or Vector3.zero
+        return CC.BaseCFrame
+            * CFrame.new((tonumber(cfg.PosX) or 0) + off.X, (tonumber(cfg.PosY) or 0) + off.Y, (tonumber(cfg.PosZ) or 0) + off.Z)
+            * CFrame.Angles(0, math.rad(tonumber(cfg.RotY) or 0), 0)
+            * CFrame.Angles(math.rad(torsoRot.X), math.rad(torsoRot.Y), math.rad(torsoRot.Z))
+    end
+
     local function ccApplyAll()
         local clone = CC.Clone
-        if not clone or not clone.Parent then return end
+        if not clone or not clone.Parent or not CC.BaseCFrame then return end
         local root = clone:FindFirstChild("HumanoidRootPart") or clone:FindFirstChild("realHrp")
         if not root then return end
         local cfg = CC.Config
+        local off = tbl9.AutoClickerOffset or CFrame.new(0, 0, -5)
+        local torsoRot = tbl7.ACRotation.Torso or Vector3.zero
+        local sig = tostring(cfg.PosX) .. "|" .. tostring(cfg.PosY) .. "|" .. tostring(cfg.PosZ)
+            .. "|" .. tostring(cfg.RotY) .. "|" .. tostring(cfg.Scale)
+            .. "|" .. tostring(off.X) .. "|" .. tostring(off.Y) .. "|" .. tostring(off.Z)
+            .. "|" .. tostring(torsoRot)
         pcall(function()
             clone:ScaleTo(tonumber(cfg.Scale) or 1)
         end)
-        if CC.BaseCFrame then
-            local target = CC.BaseCFrame
-                * CFrame.new(tonumber(cfg.PosX) or 0, tonumber(cfg.PosY) or 0, tonumber(cfg.PosZ) or 0)
-                * CFrame.Angles(0, math.rad(tonumber(cfg.RotY) or 0), 0)
-            if root.Anchored then
-                pcall(function() root.CFrame = target end)
-            else
-                ccStartMove(root, target)
-            end
-        end
-        for key in pairs(jointPartNames) do
-            ccApplyJoint(key)
+        local target = ccRootTarget()
+        if root.Anchored then
+            pcall(function() root.CFrame = target end)
+        elseif CC.LastSig ~= sig then
+            CC.LastSig = sig
+            ccStartMove(root, target)
         end
     end
 
-    local function ccSaveToDisk()
-        pcall(function()
-            if type(writefile) == "function" then
-                writefile(CC.SaveFile, HttpService:JSONEncode(CC.Poses))
-            end
-        end)
-    end
-
-    local function ccLoadFromDisk()
-        pcall(function()
-            if type(readfile) == "function" then
-                local data = HttpService:JSONDecode(readfile(CC.SaveFile))
-                if type(data) == "table" then
-                    CC.Poses = data
+    local function ccApplyACRotation()
+        local rot = tbl7.ACRotation
+        for key, motor in pairs(CC.Joints) do
+            local orig = CC.OrigC0[key]
+            if motor.Parent and orig then
+                local v = rot[jointPartNames[key]] or Vector3.zero
+                local last = CC.LastRot[key]
+                if last ~= v then
+                    CC.LastRot[key] = v
+                    pcall(function()
+                        motor.C0 = orig * CFrame.Angles(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
+                    end)
                 end
             end
-        end)
+        end
+    end
+
+    local function ccResetMotors()
+        for key, motor in pairs(CC.Joints) do
+            local orig = CC.OrigC0[key]
+            if motor.Parent and orig then
+                pcall(function() motor.C0 = orig end)
+            end
+        end
+        CC.LastRot = {}
     end
 
     local function ccDeleteClone()
@@ -5100,85 +5062,10 @@ do
         CC.Joints = {}
         CC.OrigC0 = {}
         CC.BaseCFrame = nil
-    end
-
-    local function ccSyncUI()
-        for key in pairs(CC.Config) do
-            local opt = Options["Clone" .. key]
-            if opt and opt.SetValue then
-                pcall(function() opt:SetValue(CC.Config[key]) end)
-            end
-        end
-    end
-
-    local function ccResetPose()
-        CC.Config = { PosX = 0, PosY = 0, PosZ = 0, RotY = 0, Scale = 1, Head = 0, LeftArm = 0, RightArm = 0, LeftLeg = 0, RightLeg = 0 }
-        ccSyncUI()
-        ccApplyAll()
-    end
-
-    local function ccPoseNames()
-        local names = {}
-        for name in pairs(CC.Poses) do
-            table.insert(names, tostring(name))
-        end
-        table.sort(names)
-        return names
-    end
-
-    local function ccRefreshPoseDropdown()
-        local dd = Options.ClonePoseList
-        if dd and dd.SetValues then
-            pcall(function() dd:SetValues(ccPoseNames()) end)
-        end
-    end
-
-    local function ccSavePose(name)
-        name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
-        if name == "" then
-            ccNotify("Enter a pose name first")
-            return
-        end
-        CC.Poses[name] = {
-            PosX = tonumber(CC.Config.PosX) or 0,
-            PosY = tonumber(CC.Config.PosY) or 0,
-            PosZ = tonumber(CC.Config.PosZ) or 0,
-            RotY = tonumber(CC.Config.RotY) or 0,
-            Scale = tonumber(CC.Config.Scale) or 1,
-            Head = tonumber(CC.Config.Head) or 0,
-            LeftArm = tonumber(CC.Config.LeftArm) or 0,
-            RightArm = tonumber(CC.Config.RightArm) or 0,
-            LeftLeg = tonumber(CC.Config.LeftLeg) or 0,
-            RightLeg = tonumber(CC.Config.RightLeg) or 0,
-        }
-        ccSaveToDisk()
-        ccRefreshPoseDropdown()
-        ccNotify("Pose saved: " .. name)
-    end
-
-    local function ccLoadPose(name)
-        local pose = CC.Poses[name]
-        if not pose then
-            ccNotify("Pose not found")
-            return
-        end
-        for k, v in pairs(pose) do
-            if CC.Config[k] ~= nil then
-                CC.Config[k] = tonumber(v) or 0
-            end
-        end
-        ccSyncUI()
-        ccApplyAll()
-        ccNotify("Pose loaded: " .. tostring(name))
-    end
-
-    local function ccDeletePose(name)
-        if name and CC.Poses[name] then
-            CC.Poses[name] = nil
-            ccSaveToDisk()
-            ccRefreshPoseDropdown()
-            ccNotify("Pose deleted: " .. tostring(name))
-        end
+        CC.LastMoveTarget = nil
+        CC.LastRot = {}
+        CC.LastSig = nil
+        CC.PoseActive = false
     end
 
     local function ccCreateClone()
@@ -5237,219 +5124,453 @@ do
         end
         CC.Clone = clone
         CC.BaseCFrame = spawnCF
-        ccResetPose()
+        CC.Config = { PosX = 0, PosY = 0, PosZ = 0, RotY = 0, Scale = 1 }
+        if tbl12.GCSyncCloneSliders then tbl12.GCSyncCloneSliders() end
         ccNotify("Clone created (YouDecoy)")
     end
 
     tbl12.CloneCharacter = {
         Config = CC.Config,
-        Poses = CC.Poses,
         Create = ccCreateClone,
         Delete = ccDeleteClone,
         Apply = ccApplyAll,
-        Reset = ccResetPose,
-        Save = ccSavePose,
-        Load = ccLoadPose,
-        DeletePose = ccDeletePose,
-        PoseNames = ccPoseNames,
+        ApplyRotation = ccApplyACRotation,
+        ResetMotors = ccResetMotors,
     }
 
-    ccLoadFromDisk()
+    tbl8.ACPoseOnClone = false
 
-    local ccBox = Tabs.Fun:AddRightGroupbox("Clone Character", "person-standing")
-    ccBox:AddButton({
+    task.spawn(function()
+        while not flag11 do
+            task.wait()
+            if tbl8.AutoClicker and tbl8.ACPoseOnClone and CC.Clone and CC.Clone.Parent then
+                CC.PoseActive = true
+                ccApplyAll()
+                ccApplyACRotation()
+            else
+                if CC.PoseActive then
+                    CC.PoseActive = false
+                    ccResetMotors()
+                    if CC.Clone and CC.Clone.Parent then
+                        local root = CC.Clone:FindFirstChild("HumanoidRootPart") or CC.Clone:FindFirstChild("realHrp")
+                        if root and CC.BaseCFrame then
+                            local cfg = CC.Config
+                            local target = CC.BaseCFrame
+                                * CFrame.new(tonumber(cfg.PosX) or 0, tonumber(cfg.PosY) or 0, tonumber(cfg.PosZ) or 0)
+                                * CFrame.Angles(0, math.rad(tonumber(cfg.RotY) or 0), 0)
+                            if root.Anchored then
+                                pcall(function() root.CFrame = target end)
+                            else
+                                ccStartMove(root, target)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end)
+end
+
+do
+    local gcLimbOrder = { "Right Arm", "Left Arm", "Right Leg", "Left Leg", "Head", "Torso" }
+    local gcAxisNames = { "X", "Y", "Z" }
+    local gcSliderKeys = {
+        ["Right Arm"] = { "GC_RAX", "GC_RAY", "GC_RAZ" },
+        ["Left Arm"] = { "GC_LAX", "GC_LAY", "GC_LAZ" },
+        ["Right Leg"] = { "GC_RLX", "GC_RLY", "GC_RLZ" },
+        ["Left Leg"] = { "GC_LLX", "GC_LLY", "GC_LLZ" },
+        Head = { "GC_HX", "GC_HY", "GC_HZ" },
+        Torso = { "GC_TX", "GC_TY", "GC_TZ" },
+    }
+    local gcSliderText = {
+        ["Right Arm"] = { "Right Arm X", "Right Arm Y", "Right Arm Z" },
+        ["Left Arm"] = { "Left Arm X", "Left Arm Y", "Left Arm Z" },
+        ["Right Leg"] = { "Right Leg X", "Right Leg Y", "Right Leg Z" },
+        ["Left Leg"] = { "Left Leg X", "Left Leg Y", "Left Leg Z" },
+        Head = { "Head X", "Head Y", "Head Z" },
+        Torso = { "Torso X", "Torso Y", "Torso Z" },
+    }
+
+    tbl9.CustomACPoses = tbl9.CustomACPoses or {}
+    tbl9.ACSpeed = 1
+    tbl9.ACSmooth = 1
+
+    local function gcLoadPosesFromDisk()
+        pcall(function()
+            if type(readfile) == "function" then
+                local data = HttpService:JSONDecode(readfile("FTAP_AC_Poses.json"))
+                if type(data) == "table" then
+                    tbl9.CustomACPoses = data
+                end
+            end
+        end)
+    end
+
+    local function gcSavePosesToDisk()
+        pcall(function()
+            if type(writefile) == "function" then
+                writefile("FTAP_AC_Poses.json", HttpService:JSONEncode(tbl9.CustomACPoses))
+            end
+        end)
+    end
+
+    gcLoadPosesFromDisk()
+
+    local function gcCustomPoseNames()
+        local names = {}
+        for name in pairs(tbl9.CustomACPoses) do
+            table.insert(names, tostring(name))
+        end
+        table.sort(names)
+        return names
+    end
+
+    local function gcRefreshCustomDropdown()
+        local dd = Options.GCCustomPose
+        if dd and dd.SetValues then
+            pcall(function() dd:SetValues(gcCustomPoseNames()) end)
+        end
+    end
+
+    local function gcBuildPoseFromSliders()
+        local pose = {}
+        for _, limbName in ipairs(gcLimbOrder) do
+            local keys = gcSliderKeys[limbName]
+            pose[limbName] = {
+                tonumber(Options[keys[1]] and Options[keys[1]].Value) or 0,
+                tonumber(Options[keys[2]] and Options[keys[2]].Value) or 0,
+                tonumber(Options[keys[3]] and Options[keys[3]].Value) or 0,
+            }
+        end
+        pose.BodyPos = {
+            tonumber(Options.GC_BPX and Options.GC_BPX.Value) or 0,
+            tonumber(Options.GC_BPY and Options.GC_BPY.Value) or 0,
+            tonumber(Options.GC_BPZ and Options.GC_BPZ.Value) or 0,
+        }
+        return pose
+    end
+
+    local function gcSyncSliders(pose)
+        if type(pose) ~= "table" then return end
+        for _, limbName in ipairs(gcLimbOrder) do
+            local keys = gcSliderKeys[limbName]
+            local v = pose[limbName]
+            for i = 1, 3 do
+                local opt = Options[keys[i]]
+                if opt and opt.SetValue then
+                    local num = 0
+                    if type(v) == "table" then
+                        num = tonumber(v[i]) or 0
+                    elseif typeof(v) == "Vector3" then
+                        num = i == 1 and v.X or (i == 2 and v.Y or v.Z)
+                    end
+                    pcall(function() opt:SetValue(num) end)
+                end
+            end
+        end
+        local bp = pose.BodyPos
+        for i, key in ipairs({ "GC_BPX", "GC_BPY", "GC_BPZ" }) do
+            local opt = Options[key]
+            if opt and opt.SetValue then
+                local num = 0
+                if type(bp) == "table" then
+                    num = tonumber(bp[i]) or 0
+                elseif typeof(bp) == "CFrame" then
+                    local p = bp.Position
+                    num = i == 1 and p.X or (i == 2 and p.Y or p.Z)
+                end
+                pcall(function() opt:SetValue(num) end)
+            end
+        end
+    end
+
+    tbl12.GCSyncCloneSliders = function()
+        local cfg = tbl12.CloneCharacter and tbl12.CloneCharacter.Config
+        if not cfg then return end
+        for key, val in pairs(cfg) do
+            local opt = Options["Clone" .. key]
+            if opt and opt.SetValue then
+                pcall(function() opt:SetValue(val) end)
+            end
+        end
+    end
+
+    local gcBoxL = Tabs.GrabControl:AddLeftGroupbox("Target & Poses")
+    makePlayerDropdown(gcBoxL, "GrabControlTargets", SelectedPlayersAC)
+
+    local presetNames = {}
+    for name in pairs(AutoClickerPoses) do
+        table.insert(presetNames, name)
+    end
+    table.sort(presetNames)
+
+    gcBoxL:AddDropdown("PoseSelect", {
+        Text = "Pose",
+        Values = presetNames,
+        Default = "Default",
+        Searchable = true,
+        Callback = function(v)
+            if type(v) == "string" and AutoClickerPoses[v] then
+                SelectedPoseName = v
+                tbl12.LoadACPreset(AutoClickerPoses[v])
+                gcSyncSliders(AutoClickerPoses[v])
+            end
+        end,
+    })
+
+    gcBoxL:AddDropdown("GCCustomPose", {
+        Text = "Saved Custom Poses",
+        Values = gcCustomPoseNames(),
+        Default = nil,
+        AllowNull = true,
+        Searchable = true,
+        Callback = function(v)
+            if type(v) == "string" and tbl9.CustomACPoses[v] then
+                SelectedPoseName = v
+                tbl12.LoadACPreset(tbl9.CustomACPoses[v])
+                gcSyncSliders(tbl9.CustomACPoses[v])
+            end
+        end,
+    })
+
+    gcBoxL:AddToggle("PoseToggle", {
+        Text = "Pose On/Off",
+        Default = false,
+        Tooltip = "Master switch: grabs and poses selected players, or your clone when Apply To Clone is on",
+        Callback = function(v)
+            tbl8.AutoClicker = v
+            if not v and tbl12.CleanupAutoClicker then
+                tbl12.CleanupAutoClicker()
+            end
+        end,
+    })
+    gcBoxL:AddToggle("RagdollInAC", {
+        Text = "Ragdoll (Palette)",
+        Default = true,
+        Tooltip = "PalletLightBrown RagdollRSC",
+        Callback = function(v)
+            tbl8.RagdollInAC = v
+        end,
+    })
+    gcBoxL:AddToggle("ACPoseOnClone", {
+        Text = "Apply To Clone (YouDecoy)",
+        Default = false,
+        Tooltip = "Uses the selected pose on your own clone instead of grabbing players",
+        Callback = function(v)
+            tbl8.ACPoseOnClone = v
+            if v then
+                if tbl12.CleanupAutoClicker then tbl12.CleanupAutoClicker() end
+                local dd = Options.GrabControlTargets
+                if dd and dd.SetValue then
+                    pcall(function() dd:SetValue({}) end)
+                end
+            end
+        end,
+    })
+
+    local gcBoxR = Tabs.GrabControl:AddRightGroupbox("Pose Creator")
+    for _, limbName in ipairs(gcLimbOrder) do
+        local keys = gcSliderKeys[limbName]
+        for i = 1, 3 do
+            gcBoxR:AddSlider(keys[i], {
+                Text = gcSliderText[limbName][i],
+                Default = 0,
+                Min = -180,
+                Max = 180,
+                Rounding = 1,
+                Compact = true,
+                Callback = function()
+                    tbl12.LoadACPreset(gcBuildPoseFromSliders())
+                end,
+            })
+        end
+    end
+
+    gcBoxR:AddDivider("Body Position")
+    local gcBodyDefaults = { 0, 0, -5 }
+    for i, key in ipairs({ "GC_BPX", "GC_BPY", "GC_BPZ" }) do
+        gcBoxR:AddSlider(key, {
+            Text = "Body " .. gcAxisNames[i],
+            Default = gcBodyDefaults[i],
+            Min = -20,
+            Max = 20,
+            Rounding = 2,
+            Compact = true,
+            Callback = function()
+                tbl12.LoadACPreset(gcBuildPoseFromSliders())
+            end,
+        })
+    end
+
+    gcBoxR:AddInput("GCCustomPoseName", {
+        Text = "Custom Pose Name",
+        Default = "",
+        Placeholder = "My Pose...",
+        Callback = function() end,
+    })
+    gcBoxR:AddButton({
+        Text = "Save Custom Pose",
+        Tooltip = "Saves current slider values under the entered name",
+        Func = function()
+            local nameOpt = Options.GCCustomPoseName
+            local name = tostring(nameOpt and nameOpt.Value or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            if name == "" then
+                Library:Notify({ Title = "Grab Control", Description = "Enter a pose name first", Time = 2 })
+                return
+            end
+            tbl9.CustomACPoses[name] = gcBuildPoseFromSliders()
+            gcSavePosesToDisk()
+            gcRefreshCustomDropdown()
+            Library:Notify({ Title = "Grab Control", Description = "Pose saved: " .. name, Time = 2 })
+        end,
+    })
+    gcBoxR:AddButton({
+        Text = "Delete Custom Pose",
+        Func = function()
+            local dd = Options.GCCustomPose
+            local name = dd and dd.Value
+            if name and tbl9.CustomACPoses[name] then
+                tbl9.CustomACPoses[name] = nil
+                gcSavePosesToDisk()
+                gcRefreshCustomDropdown()
+                Library:Notify({ Title = "Grab Control", Description = "Pose deleted: " .. tostring(name), Time = 2 })
+            end
+        end,
+    })
+    gcBoxR:AddButton({
+        Text = "Reset Sliders",
+        Func = function()
+            gcSyncSliders(AutoClickerPoses.Default)
+            tbl12.LoadACPreset(AutoClickerPoses.Default)
+        end,
+    })
+
+    local gcBoxS = Tabs.GrabControl:AddRightGroupbox("Speed & Smoothness")
+    gcBoxS:AddSlider("ACSpeed", {
+        Text = "Speed",
+        Default = 1,
+        Min = 0.1,
+        Max = 3,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(v)
+            tbl9.ACSpeed = tonumber(v) or 1
+        end,
+    })
+    gcBoxS:AddSlider("ACSmooth", {
+        Text = "Smoothness",
+        Default = 1,
+        Min = 0.1,
+        Max = 3,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(v)
+            tbl9.ACSmooth = tonumber(v) or 1
+        end,
+    })
+
+    gcBoxS:AddDivider("Clone")
+    gcBoxS:AddButton({
         Text = "Create Clone",
         Tooltip = "Spawns YouDecoy: full physical copy of your avatar, grabbable in-game",
         Func = function()
-            ccCreateClone()
+            if tbl12.CloneCharacter and tbl12.CloneCharacter.Create then
+                tbl12.CloneCharacter.Create()
+            end
         end,
     })
-    ccBox:AddButton({
+    gcBoxS:AddButton({
         Text = "Delete Clone",
         Func = function()
-            ccDeleteClone()
-            ccNotify("Clone deleted")
+            if tbl12.CloneCharacter and tbl12.CloneCharacter.Delete then
+                tbl12.CloneCharacter.Delete()
+                Library:Notify({ Title = "Grab Control", Description = "Clone deleted", Time = 2 })
+            end
         end,
     })
 
-    ccBox:AddDivider("Transform")
-    ccBox:AddSlider("ClonePosX", {
-        Text = "Move X",
+    gcBoxS:AddSlider("ClonePosX", {
+        Text = "Clone Move X",
         Default = 0,
         Min = -50,
         Max = 50,
         Rounding = 1,
         Compact = true,
         Callback = function(v)
-            CC.Config.PosX = tonumber(v) or 0
-            ccApplyAll()
+            tbl12.CloneCharacter.Config.PosX = tonumber(v) or 0
         end,
     })
-    ccBox:AddSlider("ClonePosY", {
-        Text = "Move Y",
+    gcBoxS:AddSlider("ClonePosY", {
+        Text = "Clone Move Y",
         Default = 0,
         Min = -20,
         Max = 50,
         Rounding = 1,
         Compact = true,
         Callback = function(v)
-            CC.Config.PosY = tonumber(v) or 0
-            ccApplyAll()
+            tbl12.CloneCharacter.Config.PosY = tonumber(v) or 0
         end,
     })
-    ccBox:AddSlider("ClonePosZ", {
-        Text = "Move Z",
+    gcBoxS:AddSlider("ClonePosZ", {
+        Text = "Clone Move Z",
         Default = 0,
         Min = -50,
         Max = 50,
         Rounding = 1,
         Compact = true,
         Callback = function(v)
-            CC.Config.PosZ = tonumber(v) or 0
-            ccApplyAll()
+            tbl12.CloneCharacter.Config.PosZ = tonumber(v) or 0
         end,
     })
-    ccBox:AddSlider("CloneRotY", {
-        Text = "Rotate",
+    gcBoxS:AddSlider("CloneRotY", {
+        Text = "Clone Rotate",
         Default = 0,
         Min = -180,
         Max = 180,
         Rounding = 0,
         Compact = true,
         Callback = function(v)
-            CC.Config.RotY = tonumber(v) or 0
-            ccApplyAll()
+            tbl12.CloneCharacter.Config.RotY = tonumber(v) or 0
         end,
     })
-    ccBox:AddSlider("CloneScale", {
-        Text = "Scale",
+    gcBoxS:AddSlider("CloneScale", {
+        Text = "Clone Scale",
         Default = 1,
         Min = 0.25,
         Max = 3,
         Rounding = 2,
         Compact = true,
         Callback = function(v)
-            CC.Config.Scale = tonumber(v) or 1
-            ccApplyAll()
+            tbl12.CloneCharacter.Config.Scale = tonumber(v) or 1
         end,
     })
 
-    ccBox:AddDivider("Body")
-    ccBox:AddSlider("CloneHead", {
-        Text = "Head",
-        Default = 0,
-        Min = -180,
-        Max = 180,
-        Rounding = 0,
-        Compact = true,
-        Callback = function(v)
-            CC.Config.Head = tonumber(v) or 0
-            ccApplyJoint("Head")
-        end,
-    })
-    ccBox:AddSlider("CloneLeftArm", {
-        Text = "Left Arm",
-        Default = 0,
-        Min = -180,
-        Max = 180,
-        Rounding = 0,
-        Compact = true,
-        Callback = function(v)
-            CC.Config.LeftArm = tonumber(v) or 0
-            ccApplyJoint("LeftArm")
-        end,
-    })
-    ccBox:AddSlider("CloneRightArm", {
-        Text = "Right Arm",
-        Default = 0,
-        Min = -180,
-        Max = 180,
-        Rounding = 0,
-        Compact = true,
-        Callback = function(v)
-            CC.Config.RightArm = tonumber(v) or 0
-            ccApplyJoint("RightArm")
-        end,
-    })
-    ccBox:AddSlider("CloneLeftLeg", {
-        Text = "Left Leg",
-        Default = 0,
-        Min = -180,
-        Max = 180,
-        Rounding = 0,
-        Compact = true,
-        Callback = function(v)
-            CC.Config.LeftLeg = tonumber(v) or 0
-            ccApplyJoint("LeftLeg")
-        end,
-    })
-    ccBox:AddSlider("CloneRightLeg", {
-        Text = "Right Leg",
-        Default = 0,
-        Min = -180,
-        Max = 180,
-        Rounding = 0,
-        Compact = true,
-        Callback = function(v)
-            CC.Config.RightLeg = tonumber(v) or 0
-            ccApplyJoint("RightLeg")
-        end,
-    })
-
-    ccBox:AddDivider("Poses")
-    ccBox:AddInput("ClonePoseName", {
-        Text = "Pose Name",
-        Default = "",
-        Placeholder = "My Pose...",
-        Callback = function() end,
-    })
-    ccBox:AddButton({
-        Text = "Save Pose",
-        Tooltip = "Saves current clone transform and limb angles",
-        Func = function()
-            local nameOpt = Options.ClonePoseName
-            ccSavePose(nameOpt and nameOpt.Value or "")
-        end,
-    })
-    ccBox:AddDropdown("ClonePoseList", {
-        Text = "Saved Poses",
-        Values = ccPoseNames(),
-        Default = nil,
-        AllowNull = true,
-        Searchable = true,
-        Callback = function() end,
-    })
-    ccBox:AddButton({
-        Text = "Load Pose",
-        Tooltip = "Applies the selected saved pose to the clone (creates clone if needed)",
-        Func = function()
-            local dd = Options.ClonePoseList
-            local name = dd and dd.Value
-            if not name or name == "" then
-                ccNotify("Select a pose first")
-                return
+    task.spawn(function()
+        while not flag11 do
+            task.wait(0.1)
+            local sp = tonumber(tbl9.ACSpeed) or 1
+            local sm = tonumber(tbl9.ACSmooth) or 1
+            for _, plr in ipairs(Players:GetPlayers()) do
+                local char = plr.Character
+                local torso = char and char:FindFirstChild("Torso")
+                local bp = torso and torso:FindFirstChild("AutoClickerBP")
+                if bp then
+                    bp.P = 20000 * sp
+                    bp.D = 800 * sm
+                end
+                if char then
+                    for _, limbName in ipairs(gcLimbOrder) do
+                        local limb = char:FindFirstChild(limbName)
+                        local bg = limb and limb:FindFirstChild("AutoClickerBG")
+                        if bg then
+                            bg.P = 7500 * sp
+                            bg.D = 500 * sm
+                        end
+                    end
+                end
             end
-            if not CC.Clone then
-                ccCreateClone()
-                if not CC.Clone then return end
-            end
-            ccLoadPose(name)
-        end,
-    })
-    ccBox:AddButton({
-        Text = "Delete Pose",
-        Func = function()
-            local dd = Options.ClonePoseList
-            ccDeletePose(dd and dd.Value)
-        end,
-    })
-    ccBox:AddButton({
-        Text = "Reset Pose",
-        Func = function()
-            ccResetPose()
-            ccNotify("Pose reset")
-        end,
-    })
+        end
+    end)
 end
 
 task.spawn(function()
