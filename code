@@ -1893,6 +1893,10 @@ task.spawn(function()
     end
 
     while task.wait() do
+        if tbl8.GCNileEngine then
+            task.wait(0.2)
+            continue
+        end
         local selectedPlayersAC = SelectedPlayersAC
 
         if flag11 then
@@ -3942,7 +3946,6 @@ function tbl12.RagKickAll()
         end
         task.wait(0.1)
     end
-
     task.wait(0.3)
 
     for _, targetPlayer in ipairs(allPlayers) do
@@ -4743,7 +4746,6 @@ do
             tbl9.PauseGucciRG = v
         end,
     })
-
     value22:AddButton({
         Text = "Fix Gucci Remover",
         Tooltip = "Fixes Remove Gucci bugs if it's not working",
@@ -5143,7 +5145,7 @@ do
     task.spawn(function()
         while not flag11 do
             task.wait()
-            if tbl8.AutoClicker and tbl8.ACPoseOnClone and CC.Clone and CC.Clone.Parent then
+            if not tbl8.GCNileEngine and tbl8.AutoClicker and tbl8.ACPoseOnClone and CC.Clone and CC.Clone.Parent then
                 CC.PoseActive = true
                 ccApplyAll()
                 ccApplyACRotation()
@@ -5336,7 +5338,7 @@ do
     gcBoxL:AddToggle("PoseToggle", {
         Text = "Pose On/Off",
         Default = false,
-        Tooltip = "Master switch: grabs and poses selected players, or your clone when Apply To Clone is on",
+        Tooltip = "Nile-style grab control: grabs and poses selected players, or your clone when Apply To Clone is on",
         Callback = function(v)
             tbl8.AutoClicker = v
             if not v and tbl12.CleanupAutoClicker then
@@ -5569,6 +5571,184 @@ do
                     end
                 end
             end
+        end
+    end)
+
+    tbl8.GCNileEngine = true
+    local gcNileLimbs = { "Torso", "Head", "Right Arm", "Left Arm", "Right Leg", "Left Leg" }
+    local gcNileState = { Plate = nil, WasOn = false }
+
+    local function gcNileDestroyPlate()
+        local plate = toysFolder and toysFolder:FindFirstChild("RagdollForPoses")
+        if plate then
+            pcall(function() DestroyToyRE:FireServer(plate) end)
+        end
+        gcNileState.Plate = nil
+    end
+
+    local function gcNileEnsurePlate(myHRP)
+        local plate = toysFolder and toysFolder:FindFirstChild("RagdollForPoses")
+        if not (plate and plate:FindFirstChild("SoundPart")) then
+            gcNileDestroyPlate()
+            local can = LocalPlayer:FindFirstChild("CanSpawnToy")
+            if can and not can.Value then return nil end
+            pcall(function()
+                SpawnToyRF:InvokeServer("FoodPlate", (myHRP and myHRP.CFrame or CFrame.new()) * CFrame.new(0, 10, 20), Vector3.zero)
+            end)
+            plate = toysFolder and toysFolder:WaitForChild("FoodPlate", 1.5)
+            if not plate then return nil end
+            plate.Name = "RagdollForPoses"
+        end
+        local sp = plate:FindFirstChild("SoundPart")
+        if not sp then return nil end
+        local po = sp:FindFirstChild("PartOwner")
+        if not (po and po.Value == LocalPlayer.Name) then
+            pcall(function() SetNetworkOwner:FireServer(sp, sp.CFrame) end)
+            return nil
+        end
+        pcall(function()
+            sp.CanCollide = false
+            sp.CanQuery = false
+            sp.Transparency = 1
+            if not sp:FindFirstChild("NilePlateBP") then
+                local bp = Instance.new("BodyPosition")
+                bp.Name = "NilePlateBP"
+                bp.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+                bp.D = 100
+                bp.Position = Vector3.new(0, 670000, 0)
+                bp.Parent = sp
+                sp.CFrame = CFrame.new(0, 670000, 0)
+            end
+        end)
+        gcNileState.Plate = plate
+        return plate
+    end
+
+    local function gcNileRagdoll(plate, targetChar)
+        local sp = plate and plate:FindFirstChild("SoundPart")
+        local torso = targetChar and targetChar:FindFirstChild("Torso")
+        if not (sp and torso) then return end
+        pcall(function()
+            sp.CFrame = torso.CFrame * CFrame.new(0, 0.5, 0) * CFrame.Angles(math.rad(90), 0, 0)
+        end)
+        task.wait(0.1)
+        pcall(function()
+            sp.CFrame = CFrame.new(0, 670000, 0)
+        end)
+    end
+
+    local function gcNilePickTarget()
+        if tbl8.ACPoseOnClone then
+            return toysFolder and toysFolder:FindFirstChild("YouDecoy")
+        end
+        for k, on in pairs(SelectedPlayersAC) do
+            if on and typeof(k) == "Instance" and k:IsA("Player") and k.Parent == Players and k ~= LocalPlayer then
+                return k.Character
+            end
+        end
+        return nil
+    end
+
+    local function gcNileStop()
+        local targetChar = gcNilePickTarget()
+        if targetChar then
+            pcall(function()
+                local hrp = targetChar:FindFirstChild("HumanoidRootPart") or targetChar:FindFirstChild("realHrp")
+                if hrp then DestroyGrabLine:FireServer(hrp) end
+            end)
+            pcall(function()
+                for _, limbName in ipairs(gcNileLimbs) do
+                    local limb = targetChar:FindFirstChild(limbName)
+                    if limb then
+                        limb.CanCollide = true
+                        local rlp = limb:FindFirstChild("RagdollLimbPart")
+                        if rlp then rlp.CanCollide = true end
+                    end
+                end
+            end)
+        end
+        gcNileDestroyPlate()
+    end
+    tbl12.GCNileStop = gcNileStop
+
+    task.spawn(function()
+        while not flag11 do
+            local dt = RunService.RenderStepped:Wait()
+            if not (tbl8.AutoClicker and tbl8.GCNileEngine) then
+                if gcNileState.WasOn then
+                    gcNileState.WasOn = false
+                    gcNileStop()
+                end
+                continue
+            end
+            gcNileState.WasOn = true
+
+            local myChar, myHRP, myHum = tbl12.Char()
+            if not (myHRP and myHum and myHum.Health > 0) then continue end
+
+            local targetChar = gcNilePickTarget()
+            if not (targetChar and targetChar.Parent) then continue end
+
+            local tHRP = targetChar:FindFirstChild("HumanoidRootPart") or targetChar:FindFirstChild("realHrp")
+            local tTorso = targetChar:FindFirstChild("Torso")
+            local tHead = targetChar:FindFirstChild("Head")
+            local tHum = targetChar:FindFirstChildOfClass("Humanoid")
+            if not (tHRP and tTorso and tHead) then continue end
+
+            local po = tHead:FindFirstChild("PartOwner")
+            local owned = (po and po.Value == LocalPlayer.Name) or tbl12.IsPartOwner(tHRP)
+
+            if not owned then
+                pcall(function() SetNetworkOwner:FireServer(tHRP, tHRP.CFrame) end)
+                if tbl8.RagdollInAC then
+                    local plate = gcNileEnsurePlate(myHRP)
+                    if plate and tHum and tHum:FindFirstChild("Ragdolled") and not tHum.Ragdolled.Value then
+                        task.spawn(gcNileRagdoll, plate, targetChar)
+                    end
+                end
+                continue
+            end
+
+            local plate = tbl8.RagdollInAC and gcNileEnsurePlate(myHRP) or nil
+            if plate and tHum and tHum:FindFirstChild("Ragdolled") and not tHum.Ragdolled.Value then
+                task.spawn(gcNileRagdoll, plate, targetChar)
+            end
+
+            local sp = tonumber(tbl9.ACSpeed) or 1
+            local sm = tonumber(tbl9.ACSmooth) or 1
+            local alpha = 1 - math.exp(-(tonumber(dt) or 0.016) * 12 * sp * sm)
+
+            pcall(function()
+                tHRP.CanCollide = false
+                tHead.CanCollide = false
+                tTorso.CanCollide = false
+                for _, limbName in ipairs(gcNileLimbs) do
+                    local limb = targetChar:FindFirstChild(limbName)
+                    local rlp = limb and limb:FindFirstChild("RagdollLimbPart")
+                    if rlp then rlp.CanCollide = false end
+                end
+            end)
+
+            local bodyOffset = tbl9.AutoClickerOffset or CFrame.new(0, 0, -5)
+            local torsoRot = tbl7.ACRotation.Torso or Vector3.zero
+            local torsoTarget = myHRP.CFrame * bodyOffset * CFrame.Angles(math.rad(torsoRot.X), math.rad(torsoRot.Y), math.rad(torsoRot.Z))
+            tTorso.CFrame = tTorso.CFrame:Lerp(torsoTarget, alpha)
+            tbl12.ResetVelocity(tTorso)
+
+            for _, limbName in ipairs(gcNileLimbs) do
+                if limbName ~= "Torso" then
+                    local limb = targetChar:FindFirstChild(limbName)
+                    if limb then
+                        local rot = tbl7.ACRotation[limbName] or Vector3.zero
+                        local off = tbl7.ACOffset[limbName] or Vector3.zero
+                        local limbTarget = tTorso.CFrame * CFrame.new(off) * CFrame.Angles(math.rad(rot.X), math.rad(rot.Y), math.rad(rot.Z))
+                        limb.CFrame = limb.CFrame:Lerp(limbTarget, alpha)
+                        tbl12.ResetVelocity(limb)
+                    end
+                end
+            end
+
+            tbl12.ResetVelocity(tHRP)
         end
     end)
 end
@@ -6796,6 +6976,7 @@ Library:OnUnload(function()
     if tbl12.FOXHighlight then pcall(function() tbl12.FOXHighlight:Destroy() end) end
     tbl7.States["Anti Grab"] = false
     if tbl12.CloneCharacter and tbl12.CloneCharacter.Delete then pcall(tbl12.CloneCharacter.Delete) end
+    if tbl12.GCNileStop then pcall(tbl12.GCNileStop) end
     if tbl12.CleanupAutoClicker then tbl12.CleanupAutoClicker() end
     FunDance.isDancingV2 = false
     pcall(stopHipDanceV2, LocalPlayer.Character)
