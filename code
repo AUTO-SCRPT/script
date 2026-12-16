@@ -1371,7 +1371,46 @@ task.spawn(function()
 end)
 
 Players.PlayerRemoving:Connect(function(p)
+    if flag11 then return end
+    local removedDropdowns = {}
+    for _, playerDropdown in ipairs(tbl7.PlayerDropdowns or {}) do
+        if playerDropdown.Selected and playerDropdown.Selected[p] then
+            playerDropdown.Selected[p] = nil
+            table.insert(removedDropdowns, playerDropdown)
+        end
+    end
     tbl7.SelectedPlayers[p] = nil
+    if #removedDropdowns > 0 then
+        tbl7.LeftPlayers[p.UserId] = removedDropdowns
+        local ok, name = pcall(function()
+            if tbl12.FormatPlayer then
+                return tbl12.FormatPlayer(p)
+            end
+            return p.Name
+        end)
+        tbl12.NotifyEvent("Player Left", { leftPlayer = (ok and name) or p.Name, listCount = #removedDropdowns }, "Player Left")
+    end
+end)
+
+Players.PlayerAdded:Connect(function(p)
+    local recorded = tbl7.LeftPlayers[p.UserId]
+    if not recorded or flag11 then return end
+    tbl7.LeftPlayers[p.UserId] = nil
+    for _, playerDropdown in ipairs(recorded) do
+        if playerDropdown.Dropdown then
+            pcall(function() playerDropdown.Dropdown:SetValue(p) end)
+        end
+        if playerDropdown.Selected then
+            playerDropdown.Selected[p] = true
+        end
+    end
+    local ok, name = pcall(function()
+        if tbl12.FormatPlayer then
+            return tbl12.FormatPlayer(p)
+        end
+        return p.Name
+    end)
+    tbl12.NotifyEvent("Player Rejoined", { rejoinedPlayer = (ok and name) or p.Name, listCount = #recorded }, "Player Rejoined")
 end)
 
 
@@ -2433,6 +2472,23 @@ task.spawn(function()
 end)
 
 local bhPreviewModel = nil
+local bhPreviewHB = nil    end
+    table.clear(kickTexHB)
+    for _, m in ipairs(Workspace:GetChildren()) do
+        if m.Name == "CustomHoleModel" then
+            pcall(function() m:Destroy() end)
+        end
+    end
+end
+
+task.spawn(function()
+    for _, id in pairs(BlackholeTextures) do
+        pcall(loadBHAsset, id)
+        task.wait(0.15)
+    end
+end)
+
+local bhPreviewModel = nil
 local bhPreviewHB = nil
 
 local function clearBHVisuals()
@@ -2691,17 +2747,14 @@ tbl7.NotificationSettings = {
         ["Kicked Player"] = true,
         ["Player Left"] = true,
         ["Player Rejoined"] = true,
-        ["Packet Lag"] = true,
-        ["Line Lag"] = true,
-        ["Friend Join"] = true,
     },
     Templates = {
         ["Kicked Player"] = "%kickedPlayer% has been kicked.",
-        ["Player Left"] = "%leftPlayer% left the server.",
+        ["Player Left"] = "%leftPlayer% left and was removed from %listCount% list(s).",
         ["Player Rejoined"] = "%rejoinedPlayer% rejoined and was restored to %listCount% list(s).",
-        ["Friend Join"] = "%friendPlayer% (friend) joined the server.",
     },
 }
+tbl7.LeftPlayers = tbl7.LeftPlayers or {}
 tbl7.KickLogs = setmetatable({}, { __mode = "k" })
 tbl7.PacketData = setmetatable({}, { __mode = "k" })
 tbl7.LineData = setmetatable({}, { __mode = "k" })
@@ -2760,10 +2813,6 @@ function tbl12.NotifyEvent(eventName, vars, title)
     end
     local str6 = ns.Templates[eventName]
     if type(str6) ~= "string" then
-        if eventName == "Packet Lag" or eventName == "Line Lag" then
-            fn18(vars and vars.message or eventName, title or eventName, nil, vars and vars.time or 5)
-            return
-        end
         return
     end
     for k, v24 in pairs(vars or {}) do
@@ -3108,6 +3157,24 @@ local KickCfg = {
     kickitemName = "SpookyCandle1",
     antiKickToolName = "ToolPickaxe",
 }
+
+local AntiKickItemMap = {
+    ["Japanese Lantern"] = "JapaneseLantern",
+    ["Spray Can"] = "SprayCanWD",
+    ["Spooky Candle"] = "SpookyCandle1",
+}
+
+local AntiKickToolDisplay = {
+    "ToolPickaxe",
+    "ToolCleaver",
+    "ToolCleaver2",
+    "ToolPencil",
+    "NinjaKunai",
+    "NinjaShuriken",
+    "NinjaKatana",
+    "ToolDiggingForkRusty",
+}
+
 local shurikenAntiKickActive = false
 local expandedStickies = {}
 local currentMult = {}
@@ -4319,8 +4386,8 @@ function tbl12.Grab(part, cf)
     return _oldGrab(part, cf)
 end
 local Window = Library:CreateWindow({
-    Title = "FTAP",
-    Footer = "FTAP",
+    Title = "✦ 𝗙𝗧𝗔𝗣 ✦",
+    Footer = "✦ 𝗙𝗧𝗔𝗣 ✦",
     NotifySide = "Right",
     ShowCustomCursor = true,
     Center = true,
@@ -4371,6 +4438,7 @@ end)
 
 local Tabs = {
     Target = Window:AddTab("Tergit", "circle-dot"),
+    Grab = Window:AddTab("Grab", "hand"),
     Fun = Window:AddTab("Fun", "smile"),
     Lag = Window:AddTab("Lag", "activity"),
     Anti = Window:AddTab("Anti", "shield"),
@@ -4429,6 +4497,7 @@ local function makePlayerDropdown(groupbox, name, selectedTable)
             end
         end,
     })
+    table.insert(tbl7.PlayerDropdowns, { Selected = selectedTable, Dropdown = dd, Multi = true })
     task.defer(function()
         if not dd then return end
         local function refresh()
@@ -4945,8 +5014,7 @@ do
             spawnBHPreview(SelectedBHTexture)
         end,
     })
-    bhBox:AddButton({
-        Text = "Clear Preview",
+    bhBox:AddButton({        Text = "Clear Preview",
         Func = function()
             clearBHVisuals()
         end,
@@ -5799,9 +5867,6 @@ do
     tbl7.NotificationSettings.Events["Kicked Player"] = true
     tbl7.NotificationSettings.Events["Player Left"] = true
     tbl7.NotificationSettings.Events["Player Rejoined"] = true
-    tbl7.NotificationSettings.Events["Packet Lag"] = true
-    tbl7.NotificationSettings.Events["Line Lag"] = true
-    tbl7.NotificationSettings.Events["Friend Join"] = true
 
     local sBox = Tabs.Misc:AddLeftGroupbox("Notification Sounds")
     sBox:AddToggle("NotifSoundEnabled", {
@@ -6083,21 +6148,1238 @@ tbl7.NotificationSettings.Enabled = true
 for k in pairs(tbl7.NotificationSettings.Events) do
     tbl7.NotificationSettings.Events[k] = true
 end
+
+do
+    local UPlayers = Players
+    local URS = RunService
+    local UUIS = game:GetService("UserInputService")
+    local UTS = game:GetService("TweenService")
+    local URep = game:GetService("ReplicatedStorage")
+    local UWP = Workspace
+    local ULP = UPlayers.LocalPlayer
+
+    local Config = {
+        enabled = false,
+        maxDist = 40,
+        maxFov = 35,
+        highlight = false,
+        grabNotify = true,
+        palletLock = false,
+        camlock = false,
+        fovLock = false,
+        fovCam = 70,
+    }
+
+    local function getTarget(maxDist, maxFov)
+        local cam = workspace.CurrentCamera
+        if not cam then return nil end
+        local camPos = cam.CFrame.Position
+        local camLook = cam.CFrame.LookVector
+        local best, bestAngle = nil, maxFov or 80
+        for _, p in ipairs(UPlayers:GetPlayers()) do
+            if p ~= ULP and p.Character then
+                local root = p.Character:FindFirstChild("HumanoidRootPart")
+                    or p.Character:FindFirstChild("Torso")
+                    or p.Character:FindFirstChild("Head")
+                local hum = p.Character:FindFirstChildOfClass("Humanoid")
+                if root and hum and hum.Health > 0 then
+                    local offset = root.Position - camPos
+                    if offset.Magnitude <= (maxDist or 50) then
+                        local angle = math.deg(math.acos(math.clamp(camLook:Dot(offset.Unit), -1, 1)))
+                        if angle < bestAngle then
+                            bestAngle = angle
+                            best = root
+                        end
+                    end
+                end
+            end
+        end
+        return best
+    end
+
+    local hl = Instance.new("Highlight")
+    hl.FillColor = Color3.fromRGB(255, 216, 0)
+    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+    hl.FillTransparency = 0.6
+    hl.Enabled = true
+
+    URS.Heartbeat:Connect(function()
+        if Config.enabled and Config.highlight then
+            local t = getTarget(Config.maxDist, Config.maxFov)
+            if t then
+                hl.Parent = t.Parent
+                return
+            end
+        end
+        hl.Parent = nil
+    end)
+
+    local rm = nil
+    local oldRaycast = nil
+    local hookFunc = nil
+    task.spawn(function()
+        local psl = ULP and ULP:FindFirstChildOfClass("PlayerScripts")
+        if not psl and ULP then
+            psl = ULP:WaitForChild("PlayerScripts", 60)
+        end
+        if psl then
+            local mod = psl:WaitForChild("RaycastModule", 60)
+            if mod then
+                local okR, m = pcall(require, mod)
+                if okR and m then
+                    rm = m
+                    oldRaycast = m.RaycastFromCam
+                    while not hookFunc do
+                        task.wait()
+                    end
+                    m.RaycastFromCam = hookFunc
+                end
+            end
+        end
+    end)
+
+    hookFunc = function(p1, p2)
+        if not (rm and oldRaycast) then
+            return
+        end
+        if not Config.enabled then
+            return oldRaycast(p1, p2)
+        end
+        local target = getTarget(Config.maxDist, Config.maxFov)
+        if target then
+            local cam = workspace.CurrentCamera
+            local camPos = cam.CFrame.Position
+            local dir = (target.Position - camPos).Unit * 55
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = {ULP.Character}
+            params.IgnoreWater = true
+            local hit = workspace:Raycast(camPos, dir, params)
+            if hit and hit.Instance and hit.Instance:IsDescendantOf(target.Parent) then
+                return hit, hit.Instance.CFrame:ToObjectSpace(CFrame.new(hit.Position))
+            end
+        end
+        return oldRaycast(p1, p2)
+    end
+
+    local circleGui = Instance.new("ScreenGui")
+    circleGui.Name = "FTAP_FOVCircle"
+    circleGui.ResetOnSpawn = false
+    circleGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    local okCircle = pcall(function()
+        circleGui.Parent = (gethui and gethui() or game:GetService("CoreGui"))
+    end)
+    if not okCircle then
+        circleGui.Parent = ULP:WaitForChild("PlayerGui")
+    end
+
+    local camCircle = Instance.new("Frame")
+    camCircle.Size = UDim2.fromOffset(400, 400)
+    camCircle.Position = UDim2.new(0.5, 0, 0.5, 0)
+    camCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+    camCircle.BackgroundTransparency = 1
+    camCircle.Visible = false
+    camCircle.ZIndex = 5
+    camCircle.Parent = circleGui
+    local camC = Instance.new("UICorner")
+    camC.CornerRadius = UDim.new(1, 0)
+    camC.Parent = camCircle
+    local camStroke = Instance.new("UIStroke")
+    camStroke.Thickness = 1.2
+    camStroke.Color = Color3.fromRGB(255, 255, 255)
+    camStroke.Transparency = 0.78
+    camStroke.Parent = camCircle
+
+    local acOn = false
+    local acCps = 8
+    local acVim = nil
+    pcall(function()
+        acVim = game:GetService("VirtualInputManager")
+    end)
+    task.spawn(function()
+        while true do
+            if acOn and acVim then
+                local okM, m = pcall(function()
+                    return UUIS:GetMouseLocation()
+                end)
+                if okM and m then
+                    pcall(function()
+                        acVim:SendMouseButtonEvent(m.X, m.Y, 0, true, game, 1)
+                    end)
+                    task.wait(0.02)
+                    pcall(function()
+                        acVim:SendMouseButtonEvent(m.X, m.Y, 0, false, game, 1)
+                    end)
+                end
+                task.wait(math.max(0.05, 1 / acCps))
+            else
+                task.wait(0.1)
+            end
+        end
+    end)
+
+    local gmMassless = false
+    local gmRagdollRemote = nil
+    local gmStruggle = nil
+    task.spawn(function()
+        local gmChar = URep:WaitForChild("CharacterEvents", 60)
+        if not gmChar then return end
+        gmRagdollRemote = gmChar:WaitForChild("RagdollRemote", 60)
+        gmStruggle = gmChar:WaitForChild("Struggle", 60)
+    end)
+    workspace.ChildAdded:Connect(function(child)
+        if child.Name ~= "GrabParts" then return end
+        local dragPart = child:WaitForChild("DragPart", 0.5)
+        local grabPart = child:WaitForChild("GrabPart", 0.5)
+        local weld = grabPart and grabPart:WaitForChild("WeldConstraint", 0.5)
+        local part = weld and weld.Part1
+        if not part then return end
+        if gmMassless and dragPart then
+            local ao = dragPart:FindFirstChild("AlignOrientation")
+            local ap = dragPart:FindFirstChild("AlignPosition")
+            if ao then
+                ao.MaxTorque = math.huge
+                ao.Responsiveness = 200
+            end
+            if ap then
+                ap.MaxForce = math.huge
+                ap.Responsiveness = 200
+            end
+        end
+    end)
+
+    local rgMode = false
+    task.spawn(function()
+        local rgHeld = ULP:WaitForChild("IsHeld", 60)
+        if not rgHeld then return end
+        rgHeld:GetPropertyChangedSignal("Value"):Connect(function()
+            if not rgHeld.Value or not rgMode then return end
+            task.spawn(function()
+                local ch = ULP.Character
+                local torso = ch and ch:FindFirstChild("Torso")
+                local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+                local root = ch and (ch:FindFirstChild("realHrp") or ch:FindFirstChild("HumanoidRootPart"))
+                if not (torso and hum) then return end
+                if gmStruggle then
+                    pcall(function()
+                        gmStruggle:FireServer()
+                    end)
+                end
+                hum.RequiresNeck = false
+                hum.AutoRotate = false
+                local neck = torso:FindFirstChild("Neck")
+                local lastStruggle = 0
+                local lastRag = 0
+                local conn
+                conn = URS.RenderStepped:Connect(function(dt)
+                    local now = tick()
+                    if now - lastStruggle >= 0.0333 then
+                        if gmStruggle then
+                            pcall(function()
+                                gmStruggle:FireServer()
+                            end)
+                        end
+                        lastStruggle = now
+                    end
+                    if root and now - lastRag >= 0.0333 then
+                        if gmRagdollRemote then
+                            pcall(function()
+                                gmRagdollRemote:FireServer(root, 0)
+                            end)
+                        end
+                        lastRag = now
+                    end
+                    local swing = math.sin(tick() * 42) * 1.3
+                    local rs = torso:FindFirstChild("Right Shoulder")
+                    local ls = torso:FindFirstChild("Left Shoulder")
+                    if rs then
+                        rs.Transform = CFrame.Angles(0, 0, swing)
+                    end
+                    if ls then
+                        ls.Transform = CFrame.Angles(0, 0, -swing)
+                    end
+                    if root then
+                        root.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+                        root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                    end
+                    if not neck or not neck.Enabled then
+                        for _, limb in ipairs(ch:GetChildren()) do
+                            if limb:IsA("BasePart") then
+                                limb.CanCollide = false
+                            end
+                        end
+                    end
+                    for _, tr in ipairs(hum:GetPlayingAnimationTracks()) do
+                        if tr.Animation.AnimationId == "rbxassetid://7047322890" then
+                            tr:Stop()
+                        end
+                    end
+                    if not rgHeld.Value or not rgMode then
+                        hum.AutoRotate = true
+                        local rs2 = torso:FindFirstChild("Right Shoulder")
+                        local ls2 = torso:FindFirstChild("Left Shoulder")
+                        if rs2 then
+                            rs2.Transform = CFrame.new()
+                        end
+                        if ls2 then
+                            ls2.Transform = CFrame.new()
+                        end
+                        conn:Disconnect()
+                    end
+                end)
+            end)
+        end)
+    end)
+
+    local agOn = false
+    local agActive = false
+    local function agResetVelocity(p)
+        if not p or not p:IsA("BasePart") then return end
+        pcall(function()
+            p.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+            p.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+        end)
+    end
+    local agLimbOffsets = {
+        Head = CFrame.new(0, 1.5, 0),
+        ["Left Arm"] = CFrame.new(-1.5, 0, 0),
+        ["Right Arm"] = CFrame.new(1.5, 0, 0),
+        ["Left Leg"] = CFrame.new(-0.5, -2, 0),
+        ["Right Leg"] = CFrame.new(0.5, -2, 0),
+        Torso = CFrame.new(),
+    }
+    task.spawn(function()
+        local agHeld = ULP:WaitForChild("IsHeld", 60)
+        if not agHeld then return end
+        agHeld:GetPropertyChangedSignal("Value"):Connect(function()
+            if not agHeld.Value or not agOn or agActive then return end
+            task.spawn(function()
+                local ch = ULP.Character
+                local torso = ch and ch:FindFirstChild("Torso")
+                local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+                local root = ch and (ch:FindFirstChild("realHrp") or ch:FindFirstChild("HumanoidRootPart"))
+                if not (torso and hum) then return end
+                agActive = true
+                if gmStruggle then
+                    pcall(function()
+                        gmStruggle:FireServer()
+                    end)
+                end
+                hum.RequiresNeck = false
+                hum.AutoRotate = false
+                agResetVelocity(root or torso)
+                local neck = torso:FindFirstChild("Neck")
+                local position = torso.Position
+                local look = torso.CFrame.LookVector
+                local flat0 = Vector3.new(look.X, 0, look.Z)
+                local unit = (flat0.Magnitude > 0.001) and flat0.Unit or Vector3.new(0, 0, -1)
+                local lastStruggle = 0
+                local conn
+                conn = URS.RenderStepped:Connect(function(dt)
+                    local now = tick()
+                    if now - lastStruggle >= 0.0333 then
+                        if gmStruggle then
+                            pcall(function()
+                                gmStruggle:FireServer()
+                            end)
+                        end
+                        lastStruggle = now
+                    end
+                    local md = hum.MoveDirection
+                    if md.Magnitude > 0 then
+                        position = position + md * 16 * dt
+                    end
+                    local cam = workspace.CurrentCamera
+                    if cam and (cam.CFrame.Position - cam.Focus.Position).Magnitude < 1 then
+                        md = cam.CFrame.LookVector
+                    end
+                    local flat = Vector3.new(md.X, 0, md.Z)
+                    if flat.Magnitude > 0 then
+                        unit = unit:Lerp(flat.Unit, math.min(dt * 12, 1)).Unit
+                    end
+                    agResetVelocity(root or torso)
+                    torso.CFrame = CFrame.lookAt(position, position + unit)
+                    local swing = math.sin(tick() * 42) * 1.3
+                    local rs = torso:FindFirstChild("Right Shoulder")
+                    local ls = torso:FindFirstChild("Left Shoulder")
+                    if rs then
+                        rs.Transform = CFrame.Angles(0, 0, swing)
+                    end
+                    if ls then
+                        ls.Transform = CFrame.Angles(0, 0, -swing)
+                    end
+                    hum.Sit = false
+                    if not neck or not neck.Enabled then
+                        for _, limb in ipairs(ch:GetChildren()) do
+                            if limb:IsA("BasePart") then
+                                limb.CanCollide = false
+                            end
+                        end
+                        local look2 = root and root.CFrame.LookVector or torso.CFrame.LookVector
+                        local flat2 = Vector3.new(look2.X, 0, look2.Z)
+                        if flat2.Magnitude > 0.001 then
+                            local cf = CFrame.lookAt(torso.Position, torso.Position + flat2.Unit)
+                            for name, off in pairs(agLimbOffsets) do
+                                local limb2 = ch:FindFirstChild(name)
+                                if limb2 and limb2:IsA("BasePart") then
+                                    local cf2 = cf * off
+                                    if limb2.CFrame ~= cf2 then
+                                        limb2.CFrame = cf2
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    for _, t in ipairs(hum:GetPlayingAnimationTracks()) do
+                        if t.Animation.AnimationId == "rbxassetid://7047322890" then
+                            t:Stop()
+                        end
+                    end
+                    if root and root:FindFirstChild("Scream") then
+                        root.Scream.Playing = false
+                    end
+                    if not agHeld.Value or not agOn then
+                        hum.AutoRotate = true
+                        local rs2 = torso:FindFirstChild("Right Shoulder")
+                        local ls2 = torso:FindFirstChild("Left Shoulder")
+                        if rs2 then
+                            rs2.Transform = CFrame.new()
+                        end
+                        if ls2 then
+                            ls2.Transform = CFrame.new()
+                        end
+                        agActive = false
+                        conn:Disconnect()
+                    end
+                end)
+            end)
+        end)
+    end)
+
+    local alOn = false
+    local alWelds = setmetatable({}, {__mode = "k"})
+    local alConn = nil
+    local function alSetScripts(on)
+        local ps = ULP:FindFirstChildOfClass("PlayerScripts")
+        if not ps then return end
+        for _, name in ipairs({"CharacterAndBeamMove", "StickyPartsTouchDetection"}) do
+            local m = ps:FindFirstChild(name)
+            if m then
+                pcall(function()
+                    m.Disabled = not on
+                end)
+            end
+        end
+    end
+    local function alWeldUpdate(w)
+        local e = alWelds[w]
+        if not e then return end
+        if w.Part0 and w.Part1 then
+            if w.Parent then
+                e.parent = w.Parent
+                w.Parent = nil
+            end
+        elseif not w.Parent and e.parent and e.parent.Parent then
+            w.Parent = e.parent
+        end
+    end
+    local function alWeldDrop(w)
+        local e = alWelds[w]
+        alWelds[w] = nil
+        if e then
+            for _, c in ipairs(e.conns) do
+                pcall(function()
+                    c:Disconnect()
+                end)
+            end
+        end
+    end
+    local function alWeldAdd(w)
+        if not w:IsA("WeldConstraint") or w.Name ~= "StickyWeld" or alWelds[w] then return end
+        local e = {parent = w.Parent, conns = {}}
+        alWelds[w] = e
+        table.insert(e.conns, w:GetPropertyChangedSignal("Part0"):Connect(function()
+            alWeldUpdate(w)
+        end))
+        table.insert(e.conns, w:GetPropertyChangedSignal("Part1"):Connect(function()
+            alWeldUpdate(w)
+        end))
+        table.insert(e.conns, w.Destroying:Connect(function()
+            alWeldDrop(w)
+        end))
+        alWeldUpdate(w)
+    end
+    local function alClearGrabParts()
+        for _, plr in ipairs(UPlayers:GetPlayers()) do
+            if plr ~= ULP and plr.Character then
+                for _, child in ipairs(plr.Character:GetChildren()) do
+                    if child.Name == "GrabParts" then
+                        pcall(function()
+                            child:Destroy()
+                        end)
+                    end
+                end
+            end
+        end
+    end
+    local function alSet(on)
+        alOn = on
+        alSetScripts(not on)
+        if alConn then
+            alConn:Disconnect()
+            alConn = nil
+        end
+        if on then
+            alConn = workspace.DescendantAdded:Connect(function(d)
+                if alOn and d.Name == "StickyWeld" then
+                    pcall(alWeldAdd, d)
+                end
+            end)
+            for _, d in ipairs(workspace:GetDescendants()) do
+                if d.Name == "StickyWeld" then
+                    pcall(alWeldAdd, d)
+                end
+            end
+            task.delay(1.5, function()
+                if alOn then
+                    alClearGrabParts()
+                end
+            end)
+        else
+            for w, e in pairs(alWelds) do
+                for _, c in ipairs(e.conns) do
+                    pcall(function()
+                        c:Disconnect()
+                    end)
+                end
+                if not w.Parent and e.parent and e.parent.Parent then
+                    pcall(function()
+                        w.Parent = e.parent
+                    end)
+                end
+                alWelds[w] = nil
+            end
+        end
+    end
+
+    local ptAlpha = 0
+    local ptOrig = setmetatable({}, {__mode = "k"})
+    local ptConn = nil
+    local ptScan
+    local function ptIsPallet(m)
+        return m:IsA("Model") and string.find(string.lower(m.Name), "pallet") ~= nil
+    end
+    local function ptMine(m)
+        local node = m
+        while node and node ~= workspace do
+            local par = node.Parent
+            if par == workspace then
+                return node.Name == ULP.Name .. "SpawnedInToys"
+            end
+            node = par
+        end
+        return false
+    end
+    local function ptApply(m)
+        pcall(function()
+            for _, p in ipairs(m:GetDescendants()) do
+                if p:IsA("BasePart") then
+                    if not ptOrig[p] then
+                        ptOrig[p] = p.Transparency
+                    end
+                    p.Transparency = math.max(p.Transparency, ptAlpha)
+                end
+            end
+        end)
+    end
+    local function ptStop()
+        if ptConn then
+            ptConn:Disconnect()
+            ptConn = nil
+        end
+        for p, o in pairs(ptOrig) do
+            if p.Parent then
+                pcall(function()
+                    p.Transparency = o
+                end)
+            end
+        end
+        ptOrig = setmetatable({}, {__mode = "k"})
+    end
+    ptScan = function()
+        for _, c in ipairs(workspace:GetChildren()) do
+            if c.Name == ULP.Name .. "SpawnedInToys" then
+                for _, m in ipairs(c:GetChildren()) do
+                    if ptIsPallet(m) and ptMine(m) then
+                        ptApply(m)
+                    end
+                end
+            end
+        end
+    end
+    local function ptStart()
+        ptScan()
+        if ptConn then return end
+        ptConn = workspace.DescendantAdded:Connect(function(d)
+            if d:IsA("Model") and string.find(string.lower(d.Name), "pallet") and ptMine(d) then
+                task.delay(0.35, function()
+                    if d.Parent and ptMine(d) then
+                        ptApply(d)
+                    end
+                end)
+            end
+        end)
+    end
+
+    local lnSaved = setmetatable({}, {__mode = "k"})
+    local lnColor = Color3.fromRGB(255, 255, 255)
+    local lnIdx = 1
+    local lnSkins = {
+        {Name = "Off", Tex = ""},
+        {Name = "Chain 1", Tex = "1284666395060514", Mode = "Wrap", Speed = 1},
+        {Name = "Chain 2", Tex = "73368670987191", Mode = "Wrap", Speed = 1},
+        {Name = "Pulse", Tex = "82163767314193", Mode = "Wrap", Speed = 2},
+        {Name = "Rope", Tex = "78999022056924", Mode = "Wrap", Speed = 0.5},
+        {Name = "Snake", Tex = "81358145120405", Mode = "Wrap", Speed = 1.5},
+        {Name = "Laser", Tex = "86522958725", Mode = "Stretch", Speed = 0},
+        {Name = "Bubbles", Tex = "1249690853", Mode = "Wrap", Speed = 1},
+        {Name = "Sauce", Tex = "18837732116", Mode = "Wrap", Speed = 1},
+        {Name = "Kettle", Tex = "9142429571", Mode = "Wrap", Speed = 1},
+        {Name = "Donut", Tex = "8933355899", Mode = "Wrap", Speed = 1},
+        {Name = "Sun", Tex = "852912429527166", Mode = "Wrap", Speed = 1},
+        {Name = "Sparkles", Tex = "rbxasset://textures/particles/sparkles_main.dds", Mode = "Wrap", Speed = 1},
+        {Name = "Moon", Tex = "12781852245", Mode = "Wrap", Speed = 1},
+        {Name = "Lightning", Tex = "446111271", Mode = "Wrap", Speed = 2.5},
+        {Name = "Life Pulse", Tex = "5830549480", Mode = "Wrap", Speed = 1.5},
+        {Name = "Chain 3", Tex = "9632168658", Mode = "Wrap", Speed = 1},
+        {Name = "Glitch", Tex = "8089467613", Mode = "Static", Speed = 0},
+        {Name = "Vortex", Tex = "5638168605", Mode = "Wrap", Speed = 1.5},
+        {Name = "Blue Laser", Tex = "6060542021", Mode = "Wrap", Speed = 2},
+        {Name = "Arrow", Tex = "7791559535", Mode = "Static", Speed = -1},
+        {Name = "NextBot", Tex = "10362146767", Mode = "Stretch", Speed = 0},
+        {Name = "Deco Beam", Tex = "4768994854", Mode = "Static", Speed = 0},
+        {Name = "Water", Tex = "16808804567", Mode = "Wrap", Speed = 0.4},
+        {Name = "Foam", Tex = "4787437624", Mode = "Wrap", Speed = 0.4},
+        {Name = "Thick Foam", Tex = "16829556885", Mode = "Wrap", Speed = 0.5},
+        {Name = "Mesh Foam", Tex = "16808075391", Mode = "Wrap", Speed = 0.5},
+        {Name = "Rainbow Halo", Tex = "16828911033", Mode = "Wrap", Speed = 1},
+        {Name = "Fog", Tex = "16830667309", Mode = "Wrap", Speed = 0.3},
+        {Name = "Striped", Tex = "91049678", Mode = "Wrap", Speed = 1},
+        {Name = "Ring", Tex = "1266170131", Mode = "Stretch", Speed = 0},
+    }
+    local lnModes = {
+        Wrap = Enum.TextureMode.Wrap,
+        Stretch = Enum.TextureMode.Stretch,
+        Static = Enum.TextureMode.Static,
+    }
+    local function lnFullTex(raw)
+        if not raw or raw == "" then return "" end
+        if string.sub(raw, 1, 8) == "rbxasset" or string.sub(raw, 1, 4) == "http" then return raw end
+        return "rbxassetid://" .. raw
+    end
+    local function lnApply(b)
+        if not b or not b.Parent then return end
+        if not lnSaved[b] then
+            lnSaved[b] = {Tex = b.Texture, Mode = b.TextureMode, Sp = b.TextureSpeed, Em = b.LightEmission, Color = b.Color}
+        end
+        local s = lnSaved[b]
+        local skin = lnSkins[lnIdx] or lnSkins[1]
+        pcall(function()
+            if lnIdx > 1 and skin.Tex ~= "" then
+                b.Texture = lnFullTex(skin.Tex)
+                b.TextureMode = lnModes[skin.Mode] or Enum.TextureMode.Wrap
+                b.TextureSpeed = skin.Speed or 1
+                b.LightEmission = 0.6
+            else
+                b.Texture = s.Tex
+                b.TextureMode = s.Mode
+                b.TextureSpeed = s.Sp
+                b.LightEmission = s.Em
+            end
+            if lnColor ~= Color3.fromRGB(255, 255, 255) then
+                b.Color = ColorSequence.new(lnColor)
+            else
+                b.Color = s.Color
+            end
+        end)
+    end
+    local function lnCheck(d)
+        if not d:IsA("Beam") then return end
+        local ch = ULP.Character
+        if not ch or not ch.Parent then return end
+        local a0, a1 = d.Attachment0, d.Attachment1
+        local mine = (a0 and a0:IsDescendantOf(ch)) or (a1 and a1:IsDescendantOf(ch))
+        if mine then
+            pcall(lnApply, d)
+        end
+    end
+    local function lnScan()
+        for _, d in ipairs(workspace:GetDescendants()) do
+            pcall(lnCheck, d)
+        end
+    end
+    workspace.DescendantAdded:Connect(function(d)
+        if lnIdx > 1 or lnColor ~= Color3.fromRGB(255, 255, 255) then
+            task.delay(0.2, function()
+                if d.Parent and (lnIdx > 1 or lnColor ~= Color3.fromRGB(255, 255, 255)) then
+                    pcall(lnCheck, d)
+                end
+            end)
+        end
+    end)
+
+    local PL_EDGE = 1.0
+    local PL_NAME = "FTAP_PalletLock"
+    local plMonitor = nil
+    local plStepped = nil
+    local plLock = {active = false, target = nil, offset = Vector3.new(0, 0, 0), sign = 1, lastPos = nil, vel = Vector3.new(0, 0, 0)}
+    local function plIsPallet(part)
+        if not part or not part:IsA("BasePart") then return false end
+        if string.find(string.lower(part.Name), "pallet") then return true end
+        if part.Parent and string.find(string.lower(part.Parent.Name), "pallet") then return true end
+        return false
+    end
+    local function plIsStanding(character, part)
+        local root = character:FindFirstChild("HumanoidRootPart")
+        if not root or not part or not part.Parent then return false end
+        local lp2 = part.CFrame:PointToObjectSpace(root.Position)
+        local hx = (part.Size.X / 2) + 0.35
+        local hz = (part.Size.Z / 2) + 0.35
+        if math.abs(lp2.X) > hx or math.abs(lp2.Z) > hz then return false end
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = {character}
+        params.IgnoreWater = true
+        local hit = workspace:Raycast(root.Position, Vector3.new(0, -3.8, 0), params)
+        if hit and hit.Instance then
+            if hit.Instance == part or hit.Instance:IsDescendantOf(part.Parent) or part:IsDescendantOf(hit.Instance.Parent) then
+                return true
+            end
+        end
+        return false
+    end
+    local function plStop()
+        if plMonitor then
+            plMonitor:Disconnect()
+            plMonitor = nil
+        end
+        pcall(function()
+            URS:UnbindFromRenderStep(PL_NAME)
+        end)
+        if plStepped then
+            plStepped:Disconnect()
+            plStepped = nil
+        end
+        if plLock.active then
+            plLock.active = false
+            local ch = ULP.Character
+            if ch then
+                local root = ch:FindFirstChild("HumanoidRootPart")
+                local hum = ch:FindFirstChildOfClass("Humanoid")
+                if hum then
+                    hum.PlatformStand = false
+                end
+                if root then
+                    local pv = (plLock.target and plLock.target.Parent) and plLock.target.AssemblyLinearVelocity or Vector3.new(0, 0, 0)
+                    local lv = (plLock.vel.Magnitude > 1) and plLock.vel or pv
+                    root.AssemblyLinearVelocity = lv
+                end
+            end
+        end
+        plLock.target = nil
+        plLock.lastPos = nil
+        plLock.vel = Vector3.new(0, 0, 0)
+    end
+    local function plSync(dt, move)
+        local ch = ULP.Character
+        if not (plLock.active and ch and ch.Parent and plLock.target and plLock.target.Parent) then
+            plStop()
+            return
+        end
+        local hum = ch:FindFirstChildOfClass("Humanoid")
+        local root = ch:FindFirstChild("HumanoidRootPart")
+        if not hum or not root or hum.Health <= 0 then
+            plStop()
+            return
+        end
+        if move and dt > 0 then
+            if plLock.lastPos then
+                local raw = (plLock.target.Position - plLock.lastPos) / dt
+                plLock.vel = plLock.vel:Lerp(raw, 0.5)
+            end
+            plLock.lastPos = plLock.target.Position
+            local md = hum.MoveDirection
+            if md.Magnitude > 0 then
+                local lmd = plLock.target.CFrame:VectorToObjectSpace(md)
+                local flat = Vector3.new(lmd.X, 0, lmd.Z)
+                if flat.Magnitude > 0 then
+                    flat = flat.Unit
+                end
+                plLock.offset = plLock.offset + (flat * hum.WalkSpeed * dt)
+            end
+            local cmx = math.max(0, (plLock.target.Size.X / 2) - PL_EDGE)
+            local cmz = math.max(0, (plLock.target.Size.Z / 2) - PL_EDGE)
+            plLock.offset = Vector3.new(math.clamp(plLock.offset.X, -cmx, cmx), 0, math.clamp(plLock.offset.Z, -cmz, cmz))
+        end
+        local sh = ((plLock.target.Size.Y / 2) + 3.05) * plLock.sign
+        local wp = plLock.target.CFrame:PointToWorldSpace(Vector3.new(plLock.offset.X, sh, plLock.offset.Z))
+        local rot = root.CFrame - root.CFrame.Position
+        root.CFrame = rot + wp
+        root.AssemblyLinearVelocity = plLock.target.AssemblyLinearVelocity
+        root.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+    end
+    local function plEngage(part)
+        if plLock.active then return end
+        local ch = ULP.Character
+        if not ch then return end
+        local root = ch:FindFirstChild("HumanoidRootPart")
+        local hum = ch:FindFirstChildOfClass("Humanoid")
+        if not root or not hum then return end
+        plLock.active = true
+        plLock.target = part
+        plLock.lastPos = part.Position
+        plLock.vel = Vector3.new(0, 0, 0)
+        plLock.sign = (part.CFrame.UpVector.Y >= 0) and 1 or -1
+        local init = part.CFrame:PointToObjectSpace(root.Position)
+        local mx = math.max(0, (part.Size.X / 2) - PL_EDGE)
+        local mz = math.max(0, (part.Size.Z / 2) - PL_EDGE)
+        plLock.offset = Vector3.new(math.clamp(init.X, -mx, mx), 0, math.clamp(init.Z, -mz, mz))
+        URS:BindToRenderStep(PL_NAME, Enum.RenderPriority.Camera.Value - 1, function(dt)
+            plSync(dt, true)
+        end)
+        plStepped = URS.Stepped:Connect(function(_, dt)
+            plSync(dt, false)
+        end)
+    end
+    workspace.ChildAdded:Connect(function(child)
+        if child.Name ~= "GrabParts" then return end
+        task.spawn(function()
+            local gpPart = child:WaitForChild("GrabPart", 2)
+            if gpPart then
+                local wc = gpPart:WaitForChild("WeldConstraint", 2)
+                if wc and wc.Part1 and Config.palletLock and plIsPallet(wc.Part1) then
+                    local part = wc.Part1
+                    local ch = ULP.Character
+                    if ch and plIsStanding(ch, part) then
+                        plEngage(part)
+                    else
+                        if plMonitor then
+                            plMonitor:Disconnect()
+                        end
+                        plMonitor = URS.Heartbeat:Connect(function()
+                            if not part.Parent or not Config.palletLock then
+                                if plMonitor then
+                                    plMonitor:Disconnect()
+                                    plMonitor = nil
+                                end
+                                return
+                            end
+                            local ch2 = ULP.Character
+                            if ch2 and plIsStanding(ch2, part) then
+                                if plMonitor then
+                                    plMonitor:Disconnect()
+                                    plMonitor = nil
+                                end
+                                plEngage(part)
+                            end
+                        end)
+                    end
+                end
+            end
+        end)
+        child.Destroying:Connect(function()
+            plStop()
+        end)
+    end)
+    workspace.ChildRemoved:Connect(function(child)
+        if child.Name == "GrabParts" then
+            plStop()
+        end
+    end)
+
+    local camLocking = false
+    local camTarget = nil
+    local function camDist(root)
+        local ch = ULP.Character
+        local rp = ch and ch:FindFirstChild("HumanoidRootPart")
+        local cam = workspace.CurrentCamera
+        local origin = (rp and rp.Position) or (cam and cam.CFrame.Position)
+        if not origin then return math.huge end
+        return (root.Position - origin).Magnitude
+    end
+    local function camBest()
+        local cam = workspace.CurrentCamera
+        if not cam then return nil end
+        local vs = cam.ViewportSize
+        local center = Vector2.new(vs.X / 2, vs.Y / 2)
+        local best = nil
+        local bestD = 200
+        for _, plr in ipairs(UPlayers:GetPlayers()) do
+            if plr ~= ULP and plr.Character then
+                local root = plr.Character:FindFirstChild("HumanoidRootPart")
+                local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+                if root and hum and hum.Health > 0 and camDist(root) <= 45 then
+                    local sp, on = cam:WorldToViewportPoint(root.Position)
+                    if on then
+                        local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                        if d <= bestD then
+                            bestD = d
+                            best = root
+                        end
+                    end
+                end
+            end
+        end
+        return best
+    end
+    local function camValid(target)
+        if not target or not target.Parent then return false end
+        local hum = target.Parent:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then return false end
+        if camDist(target) > 45 then return false end
+        local cam = workspace.CurrentCamera
+        if not cam then return false end
+        local vs = cam.ViewportSize
+        local center = Vector2.new(vs.X / 2, vs.Y / 2)
+        local sp, on = cam:WorldToViewportPoint(target.Position)
+        if not on then return false end
+        if (Vector2.new(sp.X, sp.Y) - center).Magnitude > 200 then return false end
+        return true
+    end
+    UUIS.InputBegan:Connect(function(i, processed)
+        if processed then return end
+        if i.KeyCode == Enum.KeyCode.Q and Config.camlock then
+            camLocking = true
+            camTarget = camBest()
+        end
+    end)
+    UUIS.InputEnded:Connect(function(i)
+        if i.KeyCode == Enum.KeyCode.Q then
+            camLocking = false
+            camTarget = nil
+        end
+    end)
+    URS.RenderStepped:Connect(function()
+        camCircle.Visible = camLocking
+        if camLocking then
+            if not camValid(camTarget) then
+                camTarget = camBest()
+            end
+            local cam = workspace.CurrentCamera
+            if camTarget and cam then
+                cam.CFrame = CFrame.lookAt(cam.CFrame.Position, camTarget.Position)
+            end
+        else
+            camTarget = nil
+        end
+        if Config.fovLock then
+            local cam2 = workspace.CurrentCamera
+            if cam2 and cam2.FieldOfView ~= Config.fovCam then
+                cam2.FieldOfView = Config.fovCam
+            end
+        end
+    end)
+
+    local function findGrab()
+        local myChar = ULP.Character
+        if not myChar then return nil, nil, false end
+        local held = ULP:FindFirstChild("IsHeld")
+        local function checkContainer(cont)
+            for _, d in ipairs(cont:GetDescendants()) do
+                if d:IsA("Weld") or d:IsA("WeldConstraint") then
+                    local p0, p1 = d.Part0, d.Part1
+                    if p0 and p1 then
+                        if p0:IsDescendantOf(myChar) and not p1:IsDescendantOf(myChar) then
+                            return d
+                        elseif p1:IsDescendantOf(myChar) and not p0:IsDescendantOf(myChar) then
+                            return d
+                        end
+                    end
+                elseif d:IsA("AlignPosition") or d:IsA("AlignOrientation") then
+                    local a0, a1 = d.Attachment0, d.Attachment1
+                    if a1 and a1.Parent and a1.Parent:IsDescendantOf(myChar) and a0 and a0.Parent and not a0.Parent:IsDescendantOf(myChar) then
+                        return d
+                    end
+                end
+            end
+            return nil
+        end
+        for _, plr in ipairs(UPlayers:GetPlayers()) do
+            if plr ~= ULP and plr.Character then
+                local j = checkContainer(plr.Character)
+                if j then
+                    return plr, j, true
+                end
+            end
+        end
+        for _, gc in ipairs(workspace:GetChildren()) do
+            if gc.Name == "GrabParts" then
+                local gp = gc:FindFirstChild("GrabPart")
+                local w = gp and gp:FindFirstChildOfClass("WeldConstraint")
+                if w and w.Part0 and w.Part1 then
+                    local other = nil
+                    if w.Part0:IsDescendantOf(myChar) and not w.Part1:IsDescendantOf(myChar) then
+                        other = w.Part1
+                    elseif w.Part1:IsDescendantOf(myChar) and not w.Part0:IsDescendantOf(myChar) then
+                        other = w.Part0
+                    end
+                    if other then
+                        local grabber = nil
+                        local bp = gc:FindFirstChild("BeamPart")
+                        local beam = bp and bp:FindFirstChildOfClass("Beam")
+                        if beam then
+                            for _, a in ipairs({beam.Attachment0, beam.Attachment1}) do
+                                if a and a.Parent and not a.Parent:IsDescendantOf(myChar) then
+                                    local m = a.Parent:FindFirstAncestorOfClass("Model")
+                                    while m and not grabber do
+                                        grabber = UPlayers:GetPlayerFromCharacter(m)
+                                        m = m:FindFirstAncestorOfClass("Model")
+                                    end
+                                end
+                                if grabber then break end
+                            end
+                        end
+                        if grabber and grabber ~= ULP then
+                            return grabber, w, true
+                        end
+                        return nil, w, true
+                    end
+                end
+            end
+        end
+        if held and held.Value then
+            local root = myChar:FindFirstChild("HumanoidRootPart") or myChar:FindFirstChild("Torso")
+            if root then
+                local okOwn, owner = pcall(root.GetNetworkOwner, root)
+                if okOwn and owner and owner ~= ULP then
+                    return owner, nil, true
+                end
+            end
+            return nil, nil, true
+        end
+        local root = myChar:FindFirstChild("HumanoidRootPart") or myChar:FindFirstChild("Torso")
+        if root then
+            local okOwn, owner = pcall(root.GetNetworkOwner, root)
+            if okOwn and owner and owner ~= ULP then
+                return owner, nil, true
+            end
+        end
+        return nil, nil, false
+    end
+
+    local lastGrabber = nil
+    task.spawn(function()
+        while true do
+            local okGrab, plr, joint, grabbed = pcall(findGrab)
+            if okGrab and plr then
+                local heldNow = ULP:FindFirstChild("IsHeld")
+                local isHeld = heldNow and heldNow.Value
+                local gkey = plr.Name .. (isHeld and "#g" or "#t")
+                if gkey ~= lastGrabber then
+                    lastGrabber = gkey
+                    if Config.grabNotify then
+                        if isHeld then
+                            Library:Notify({ Title = "Grab", Description = string.format("You are being grabbed by %s", plr.Name), Time = 3 })
+                        else
+                            Library:Notify({ Title = "Grab", Description = string.format("You are being targeted by %s", plr.Name), Time = 3 })
+                        end
+                    end
+                end
+            elseif okGrab and grabbed then
+                if lastGrabber ~= "?" then
+                    lastGrabber = "?"
+                    if Config.grabNotify then
+                        Library:Notify({ Title = "Grab", Description = "You are being grabbed", Time = 3 })
+                    end
+                end
+            else
+                lastGrabber = nil
+            end
+            task.wait(0.5)
+        end
+    end)
+
+    local gTab = Tabs.Grab
+    local sgBox = gTab:AddLeftGroupbox("Silent Grab")
+    sgBox:AddToggle("SGEnabled", {
+        Text = "Silent Aim",
+        Default = false,
+        Callback = function(v) Config.enabled = v end,
+    })
+    sgBox:AddToggle("SGHighlight", {
+        Text = "Target Highlight",
+        Default = false,
+        Callback = function(v) Config.highlight = v end,
+    })
+    sgBox:AddSlider("SGDist", {
+        Text = "Distance",
+        Default = 40,
+        Min = 10,
+        Max = 200,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(v) Config.maxDist = v end,
+    })
+    sgBox:AddSlider("SGFov", {
+        Text = "FOV",
+        Default = 35,
+        Min = 10,
+        Max = 180,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(v) Config.maxFov = v end,
+    })
+
+    local opBox = gTab:AddRightGroupbox("Options")
+    opBox:AddToggle("SGPalletLock", {
+        Text = "Pallet Lock",
+        Default = false,
+        Callback = function(v)
+            Config.palletLock = v
+            if not v then
+                plStop()
+            end
+        end,
+    })
+    opBox:AddToggle("SGCamlock", {
+        Text = "Q Camlock",
+        Default = false,
+        Callback = function(v) Config.camlock = v end,
+    })
+    opBox:AddToggle("SGFovLock", {
+        Text = "FOV Lock",
+        Default = false,
+        Callback = function(v) Config.fovLock = v end,
+    })
+    opBox:AddSlider("SGCamFov", {
+        Text = "Camera FOV",
+        Default = 70,
+        Min = 10,
+        Max = 120,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(v) Config.fovCam = v end,
+    })
+    opBox:AddSlider("SGFovCircle", {
+        Text = "FOV Circle",
+        Default = 400,
+        Min = 200,
+        Max = 800,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(v) camCircle.Size = UDim2.fromOffset(v, v) end,
+    })
+    local acToggleRef = opBox:AddToggle("SGAutoClick", {
+        Text = "Auto Clicker",
+        Default = false,
+        Callback = function(v) acOn = v end,
+    })
+    opBox:AddSlider("SGClickSpeed", {
+        Text = "Click Speed",
+        Default = 8,
+        Min = 1,
+        Max = 20,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(v) acCps = math.floor(v + 0.5) end,
+    })
+
+    local prBox = gTab:AddLeftGroupbox("Protection")
+    prBox:AddToggle("SGGrabNotify", {
+        Text = "Grab Notifications",
+        Default = true,
+        Callback = function(v) Config.grabNotify = v end,
+    })
+    prBox:AddToggle("SGAntiGrab", {
+        Text = "Anti-Grab",
+        Default = false,
+        Callback = function(v) agOn = v end,
+    })
+    prBox:AddToggle("SGHandShake", {
+        Text = "Hand Shake",
+        Default = false,
+        Callback = function(v)
+            if v then
+                rgMode = true
+            else
+                rgMode = nil
+            end
+        end,
+    })
+    prBox:AddToggle("SGAntiLag", {
+        Text = "Anti Lag",
+        Default = false,
+        Callback = function(v) alSet(v) end,
+    })
+
+    local viBox = gTab:AddRightGroupbox("Visual")
+    viBox:AddSlider("SGPalletTransp", {
+        Text = "Pallet Transparency",
+        Default = 0,
+        Min = 0,
+        Max = 90,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(v)
+            ptAlpha = v / 100
+            ptStop()
+            if ptAlpha > 0 then
+                ptStart()
+            end
+        end,
+    })
+    local lnColorNames = { "Off", "White", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Pink", "Black" }
+    local lnColorMap = {
+        Off = Color3.fromRGB(255, 255, 255),
+        White = Color3.fromRGB(255, 255, 255),
+        Red = Color3.fromRGB(255, 60, 70),
+        Orange = Color3.fromRGB(255, 120, 30),
+        Yellow = Color3.fromRGB(255, 216, 0),
+        Green = Color3.fromRGB(80, 255, 120),
+        Cyan = Color3.fromRGB(0, 255, 255),
+        Blue = Color3.fromRGB(60, 120, 255),
+        Purple = Color3.fromRGB(140, 60, 255),
+        Pink = Color3.fromRGB(255, 60, 220),
+        Black = Color3.fromRGB(0, 0, 0),
+    }
+    viBox:AddDropdown("SGLineColor", {
+        Text = "Line Color",
+        Values = lnColorNames,
+        Default = "Off",
+        Callback = function(v)
+            lnColor = lnColorMap[v] or Color3.fromRGB(255, 255, 255)
+            lnScan()
+        end,
+    })
+    local lnSkinNames = {}
+    for _, s in ipairs(lnSkins) do
+        table.insert(lnSkinNames, s.Name)
+    end
+    viBox:AddDropdown("SGLineSkin", {
+        Text = "Line Skins",
+        Values = lnSkinNames,
+        Default = "Off",
+        Callback = function(v)
+            for i, s in ipairs(lnSkins) do
+                if s.Name == v then
+                    lnIdx = i
+                    break
+                end
+            end
+            lnScan()
+        end,
+    })
+
+    UUIS.InputBegan:Connect(function(i, processed)
+        if processed then return end
+        if i.KeyCode == Enum.KeyCode.F then
+            local desired = not acOn
+            acOn = desired
+            pcall(function()
+                acToggleRef:SetValue(desired)
+            end)
+        end
+    end)
+end
+
 print("FTAP loaded")
-
-local AntiKickItemMap = {
-    ["Japanese Lantern"] = "JapaneseLantern",
-    ["Spray Can"] = "SprayCanWD",
-    ["Spooky Candle"] = "SpookyCandle1",
-}
-
-local AntiKickToolDisplay = {
-    "ToolPickaxe",
-    "ToolCleaver",
-    "ToolCleaver2",
-    "ToolPencil",
-    "NinjaKunai",
-    "NinjaShuriken",
-    "NinjaKatana",
-    "ToolDiggingForkRusty",
-}
