@@ -5014,6 +5014,9 @@ do
             .. "|" .. tostring(cfg.RotY) .. "|" .. tostring(cfg.Scale)
             .. "|" .. tostring(off.X) .. "|" .. tostring(off.Y) .. "|" .. tostring(off.Z)
             .. "|" .. tostring(torsoRot)
+            .. "|" .. tostring(math.floor((CC.BaseCFrame and CC.BaseCFrame.Position or Vector3.zero).X * 10) / 10)
+            .. "|" .. tostring(math.floor((CC.BaseCFrame and CC.BaseCFrame.Position or Vector3.zero).Y * 10) / 10)
+            .. "|" .. tostring(math.floor((CC.BaseCFrame and CC.BaseCFrame.Position or Vector3.zero).Z * 10) / 10)
         pcall(function()
             clone:ScaleTo(tonumber(cfg.Scale) or 1)
         end)
@@ -5145,8 +5148,24 @@ do
     task.spawn(function()
         while not flag11 do
             task.wait()
-            if not tbl8.GCNileEngine and tbl8.AutoClicker and tbl8.ACPoseOnClone and CC.Clone and CC.Clone.Parent then
+            if tbl8.AutoClicker and tbl8.ACPoseOnClone and CC.Clone and CC.Clone.Parent then
                 CC.PoseActive = true
+                local _, myRoot = tbl12.Char()
+                if myRoot then
+                    CC.BaseCFrame = myRoot.CFrame
+                end
+                local croot = CC.Clone:FindFirstChild("HumanoidRootPart") or CC.Clone:FindFirstChild("realHrp")
+                if croot and not tbl12.IsPartOwner(croot) then
+                    pcall(function() SetNetworkOwner:FireServer(croot, croot.CFrame) end)
+                end
+                for _, limbName in ipairs({ "Torso", "Head", "Right Arm", "Left Arm", "Right Leg", "Left Leg" }) do
+                    local limb = CC.Clone:FindFirstChild(limbName)
+                    if limb and limb.CanCollide then
+                        limb.CanCollide = false
+                        local rlp = limb:FindFirstChild("RagdollLimbPart")
+                        if rlp then rlp.CanCollide = false end
+                    end
+                end
                 ccApplyAll()
                 ccApplyACRotation()
             else
@@ -5154,6 +5173,14 @@ do
                     CC.PoseActive = false
                     ccResetMotors()
                     if CC.Clone and CC.Clone.Parent then
+                        for _, limbName in ipairs({ "Torso", "Head", "Right Arm", "Left Arm", "Right Leg", "Left Leg" }) do
+                            local limb = CC.Clone:FindFirstChild(limbName)
+                            if limb then
+                                limb.CanCollide = true
+                                local rlp = limb:FindFirstChild("RagdollLimbPart")
+                                if rlp then rlp.CanCollide = true end
+                            end
+                        end
                         local root = CC.Clone:FindFirstChild("HumanoidRootPart") or CC.Clone:FindFirstChild("realHrp")
                         if root and CC.BaseCFrame then
                             local cfg = CC.Config
@@ -5357,7 +5384,7 @@ do
     gcBoxL:AddToggle("ACPoseOnClone", {
         Text = "Apply To Clone (YouDecoy)",
         Default = false,
-        Tooltip = "Uses the selected pose on your own clone instead of grabbing players",
+        Tooltip = "Poses your clone smoothly next to you (Nile-style, follows your character)",
         Callback = function(v)
             tbl8.ACPoseOnClone = v
             if v then
@@ -5638,9 +5665,6 @@ do
     end
 
     local function gcNilePickTarget()
-        if tbl8.ACPoseOnClone then
-            return toysFolder and toysFolder:FindFirstChild("YouDecoy")
-        end
         for k, on in pairs(SelectedPlayersAC) do
             if on and typeof(k) == "Instance" and k:IsA("Player") and k.Parent == Players and k ~= LocalPlayer then
                 return k.Character
