@@ -1393,7 +1393,7 @@ function tbl12.SpawnToy(arg, arg2, arg3, arg4)
         return
     end
 
-    local v22, v23, v24 = tbl12.Char()
+    local v22, v23 = tbl12.Char()
     if not v23 then
         return
     end
@@ -4818,6 +4818,16 @@ do
         end,
     })
 
+    poseBox:AddButton({
+        Text = "Create Clone",
+        Tooltip = "Creates a posable visual copy of your character (see Clone Character groupbox)",
+        Func = function()
+            if tbl12.CloneCharacter and tbl12.CloneCharacter.Create then
+                tbl12.CloneCharacter.Create()
+            end
+        end,
+    })
+
     local danceBox = Tabs.Fun:AddRightGroupbox("Dance V2")
     local danceDropdown
     danceDropdown = danceBox:AddDropdown("DanceV2Dropdown", {
@@ -4967,6 +4977,459 @@ do
         end,
     })
 
+end
+
+do
+    local CC = {
+        Clone = nil,
+        Joints = {},
+        OrigC0 = {},
+        BaseCFrame = nil,
+        Poses = {},
+        SaveFile = "FTAP_CC_Poses.json",
+        Config = { PosX = 0, PosY = 0, PosZ = 0, RotY = 0, Scale = 1, Head = 0, LeftArm = 0, RightArm = 0, LeftLeg = 0, RightLeg = 0 },
+    }
+
+    local jointPartNames = {
+        Head = "Head",
+        LeftArm = "Left Arm",
+        RightArm = "Right Arm",
+        LeftLeg = "Left Leg",
+        RightLeg = "Right Leg",
+    }
+
+    local function ccNotify(text)
+        Library:Notify({ Title = "Clone Character", Description = text, Time = 2 })
+    end
+
+    local function ccApplyJoint(key)
+        local motor = CC.Joints[key]
+        local orig = CC.OrigC0[key]
+        if not motor or not orig or not motor.Parent then return end
+        local angle = tonumber(CC.Config[key]) or 0
+        pcall(function()
+            motor.C0 = orig * CFrame.Angles(math.rad(angle), 0, 0)
+        end)
+    end
+
+    local function ccApplyAll()
+        local clone = CC.Clone
+        if not clone or not clone.Parent then return end
+        local root = clone:FindFirstChild("HumanoidRootPart") or clone:FindFirstChild("realHrp")
+        if not root then return end
+        local cfg = CC.Config
+        pcall(function()
+            clone:ScaleTo(tonumber(cfg.Scale) or 1)
+        end)
+        if CC.BaseCFrame then
+            pcall(function()
+                root.CFrame = CC.BaseCFrame
+                    * CFrame.new(tonumber(cfg.PosX) or 0, tonumber(cfg.PosY) or 0, tonumber(cfg.PosZ) or 0)
+                    * CFrame.Angles(0, math.rad(tonumber(cfg.RotY) or 0), 0)
+            end)
+        end
+        for key in pairs(jointPartNames) do
+            ccApplyJoint(key)
+        end
+    end
+
+    local function ccSaveToDisk()
+        pcall(function()
+            if type(writefile) == "function" then
+                writefile(CC.SaveFile, HttpService:JSONEncode(CC.Poses))
+            end
+        end)
+    end
+
+    local function ccLoadFromDisk()
+        pcall(function()
+            if type(readfile) == "function" then
+                local data = HttpService:JSONDecode(readfile(CC.SaveFile))
+                if type(data) == "table" then
+                    CC.Poses = data
+                end
+            end
+        end)
+    end
+
+    local function ccDeleteClone()
+        if CC.Clone then
+            pcall(function() CC.Clone:Destroy() end)
+            CC.Clone = nil
+        end
+        CC.Joints = {}
+        CC.OrigC0 = {}
+        CC.BaseCFrame = nil
+    end
+
+    local function ccSyncUI()
+        for key in pairs(CC.Config) do
+            local opt = Options["Clone" .. key]
+            if opt and opt.SetValue then
+                pcall(function() opt:SetValue(CC.Config[key]) end)
+            end
+        end
+    end
+
+    local function ccResetPose()
+        CC.Config = { PosX = 0, PosY = 0, PosZ = 0, RotY = 0, Scale = 1, Head = 0, LeftArm = 0, RightArm = 0, LeftLeg = 0, RightLeg = 0 }
+        ccSyncUI()
+        ccApplyAll()
+    end
+
+    local function ccPoseNames()
+        local names = {}
+        for name in pairs(CC.Poses) do
+            table.insert(names, tostring(name))
+        end
+        table.sort(names)
+        return names
+    end
+
+    local function ccRefreshPoseDropdown()
+        local dd = Options.ClonePoseList
+        if dd and dd.SetValues then
+            pcall(function() dd:SetValues(ccPoseNames()) end)
+        end
+    end
+
+    local function ccSavePose(name)
+        name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if name == "" then
+            ccNotify("Enter a pose name first")
+            return
+        end
+        CC.Poses[name] = {
+            PosX = tonumber(CC.Config.PosX) or 0,
+            PosY = tonumber(CC.Config.PosY) or 0,
+            PosZ = tonumber(CC.Config.PosZ) or 0,
+            RotY = tonumber(CC.Config.RotY) or 0,
+            Scale = tonumber(CC.Config.Scale) or 1,
+            Head = tonumber(CC.Config.Head) or 0,
+            LeftArm = tonumber(CC.Config.LeftArm) or 0,
+            RightArm = tonumber(CC.Config.RightArm) or 0,
+            LeftLeg = tonumber(CC.Config.LeftLeg) or 0,
+            RightLeg = tonumber(CC.Config.RightLeg) or 0,
+        }
+        ccSaveToDisk()
+        ccRefreshPoseDropdown()
+        ccNotify("Pose saved: " .. name)
+    end
+
+    local function ccLoadPose(name)
+        local pose = CC.Poses[name]
+        if not pose then
+            ccNotify("Pose not found")
+            return
+        end
+        for k, v in pairs(pose) do
+            if CC.Config[k] ~= nil then
+                CC.Config[k] = tonumber(v) or 0
+            end
+        end
+        ccSyncUI()
+        ccApplyAll()
+        ccNotify("Pose loaded: " .. tostring(name))
+    end
+
+    local function ccDeletePose(name)
+        if name and CC.Poses[name] then
+            CC.Poses[name] = nil
+            ccSaveToDisk()
+            ccRefreshPoseDropdown()
+            ccNotify("Pose deleted: " .. tostring(name))
+        end
+    end
+
+    local function ccCreateClone()
+        ccDeleteClone()
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("realHrp"))
+        if not (char and root and hum and hum.Health > 0) then
+            ccNotify("No living character to clone")
+            return
+        end
+        local ok, clone = pcall(function()
+            char.Archivable = true
+            local model = char:Clone()
+            char.Archivable = false
+            return model
+        end)
+        if not ok or not clone then
+            pcall(function() char.Archivable = false end)
+            ccNotify("Clone failed")
+            return
+        end
+        clone.Name = LocalPlayer.Name .. "_CC"
+        for _, d in ipairs(clone:GetDescendants()) do
+            if d:IsA("BaseScript") then
+                d:Destroy()
+            elseif d:IsA("Sound") then
+                d:Destroy()
+            elseif d:IsA("BodyMover") then
+                d:Destroy()
+            elseif d:IsA("BallSocketConstraint") then
+                d:Destroy()
+            elseif d:IsA("Motor6D") then
+                d.Enabled = true
+            elseif d:IsA("BasePart") then
+                d.Anchored = false
+                d.CanCollide = false
+                d.CanQuery = false
+                d.CanTouch = false
+                d.Massless = true
+            elseif d:IsA("Humanoid") then
+                d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+                d.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+                d.BreakJointsOnDeath = false
+                d.PlatformStand = false
+                d.Health = d.MaxHealth
+            end
+        end
+        local croot = clone:FindFirstChild("HumanoidRootPart") or clone:FindFirstChild("realHrp")
+        local torso = clone:FindFirstChild("Torso")
+        if not (croot and torso) then
+            clone:Destroy()
+            ccNotify("Rig not found in clone")
+            return
+        end
+        croot.Anchored = true
+        local realHrp = clone:FindFirstChild("realHrp")
+        if realHrp and realHrp ~= croot then
+            realHrp.Anchored = true
+        end
+        for _, motor in ipairs(torso:GetChildren()) do
+            if motor:IsA("Motor6D") and motor.Part1 then
+                local key
+                for k, partName in pairs(jointPartNames) do
+                    if motor.Part1.Name == partName then
+                        key = k
+                        break
+                    end
+                end
+                if key and not CC.Joints[key] then
+                    CC.Joints[key] = motor
+                    CC.OrigC0[key] = motor.C0
+                end
+            end
+        end
+        clone.Parent = Workspace
+        CC.Clone = clone
+        CC.BaseCFrame = root.CFrame * CFrame.new(0, 0, -5)
+        ccResetPose()
+        ccNotify("Clone created")
+    end
+
+    tbl12.CloneCharacter = {
+        Config = CC.Config,
+        Poses = CC.Poses,
+        Create = ccCreateClone,
+        Delete = ccDeleteClone,
+        Apply = ccApplyAll,
+        Reset = ccResetPose,
+        Save = ccSavePose,
+        Load = ccLoadPose,
+        DeletePose = ccDeletePose,
+        PoseNames = ccPoseNames,
+    }
+
+    ccLoadFromDisk()
+
+    local ccBox = Tabs.Fun:AddRightGroupbox("Clone Character", "person-standing")
+    ccBox:AddButton({
+        Text = "Create Clone",
+        Tooltip = "Full visual copy: clothes, accessories, hair, face, body colors",
+        Func = function()
+            ccCreateClone()
+        end,
+    })
+    ccBox:AddButton({
+        Text = "Delete Clone",
+        Func = function()
+            ccDeleteClone()
+            ccNotify("Clone deleted")
+        end,
+    })
+
+    ccBox:AddDivider("Transform")
+    ccBox:AddSlider("ClonePosX", {
+        Text = "Move X",
+        Default = 0,
+        Min = -50,
+        Max = 50,
+        Rounding = 1,
+        Compact = true,
+        Callback = function(v)
+            CC.Config.PosX = tonumber(v) or 0
+            ccApplyAll()
+        end,
+    })
+    ccBox:AddSlider("ClonePosY", {
+        Text = "Move Y",
+        Default = 0,
+        Min = -20,
+        Max = 50,
+        Rounding = 1,
+        Compact = true,
+        Callback = function(v)
+            CC.Config.PosY = tonumber(v) or 0
+            ccApplyAll()
+        end,
+    })
+    ccBox:AddSlider("ClonePosZ", {
+        Text = "Move Z",
+        Default = 0,
+        Min = -50,
+        Max = 50,
+        Rounding = 1,
+        Compact = true,
+        Callback = function(v)
+            CC.Config.PosZ = tonumber(v) or 0
+            ccApplyAll()
+        end,
+    })
+    ccBox:AddSlider("CloneRotY", {
+        Text = "Rotate",
+        Default = 0,
+        Min = -180,
+        Max = 180,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(v)
+            CC.Config.RotY = tonumber(v) or 0
+            ccApplyAll()
+        end,
+    })
+    ccBox:AddSlider("CloneScale", {
+        Text = "Scale",
+        Default = 1,
+        Min = 0.25,
+        Max = 3,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(v)
+            CC.Config.Scale = tonumber(v) or 1
+            ccApplyAll()
+        end,
+    })
+
+    ccBox:AddDivider("Body")
+    ccBox:AddSlider("CloneHead", {
+        Text = "Head",
+        Default = 0,
+        Min = -180,
+        Max = 180,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(v)
+            CC.Config.Head = tonumber(v) or 0
+            ccApplyJoint("Head")
+        end,
+    })
+    ccBox:AddSlider("CloneLeftArm", {
+        Text = "Left Arm",
+        Default = 0,
+        Min = -180,
+        Max = 180,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(v)
+            CC.Config.LeftArm = tonumber(v) or 0
+            ccApplyJoint("LeftArm")
+        end,
+    })
+    ccBox:AddSlider("CloneRightArm", {
+        Text = "Right Arm",
+        Default = 0,
+        Min = -180,
+        Max = 180,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(v)
+            CC.Config.RightArm = tonumber(v) or 0
+            ccApplyJoint("RightArm")
+        end,
+    })
+    ccBox:AddSlider("CloneLeftLeg", {
+        Text = "Left Leg",
+        Default = 0,
+        Min = -180,
+        Max = 180,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(v)
+            CC.Config.LeftLeg = tonumber(v) or 0
+            ccApplyJoint("LeftLeg")
+        end,
+    })
+    ccBox:AddSlider("CloneRightLeg", {
+        Text = "Right Leg",
+        Default = 0,
+        Min = -180,
+        Max = 180,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(v)
+            CC.Config.RightLeg = tonumber(v) or 0
+            ccApplyJoint("RightLeg")
+        end,
+    })
+
+    ccBox:AddDivider("Poses")
+    ccBox:AddInput("ClonePoseName", {
+        Text = "Pose Name",
+        Default = "",
+        Placeholder = "My Pose...",
+        Callback = function() end,
+    })
+    ccBox:AddButton({
+        Text = "Save Pose",
+        Tooltip = "Saves current clone transform and limb angles",
+        Func = function()
+            local nameOpt = Options.ClonePoseName
+            ccSavePose(nameOpt and nameOpt.Value or "")
+        end,
+    })
+    ccBox:AddDropdown("ClonePoseList", {
+        Text = "Saved Poses",
+        Values = ccPoseNames(),
+        Default = nil,
+        AllowNull = true,
+        Searchable = true,
+        Callback = function() end,
+    })
+    ccBox:AddButton({
+        Text = "Load Pose",
+        Tooltip = "Applies the selected saved pose to the clone (creates clone if needed)",
+        Func = function()
+            local dd = Options.ClonePoseList
+            local name = dd and dd.Value
+            if not name or name == "" then
+                ccNotify("Select a pose first")
+                return
+            end
+            if not CC.Clone then
+                ccCreateClone()
+                if not CC.Clone then return end
+            end
+            ccLoadPose(name)
+        end,
+    })
+    ccBox:AddButton({
+        Text = "Delete Pose",
+        Func = function()
+            local dd = Options.ClonePoseList
+            ccDeletePose(dd and dd.Value)
+        end,
+    })
+    ccBox:AddButton({
+        Text = "Reset Pose",
+        Func = function()
+            ccResetPose()
+            ccNotify("Pose reset")
+        end,
+    })
 end
 
 task.spawn(function()
@@ -6188,9 +6651,10 @@ Library:OnUnload(function()
     tbl8.AutoClicker = false
     tbl8.AntiGrab = false
     tbl8.GucciAntiGrab = false
+    tbl7.States["Anti Grab"] = false
+    if tbl12.CloneCharacter and tbl12.CloneCharacter.Delete then pcall(tbl12.CloneCharacter.Delete) end
     if tbl12.FOXRestore then pcall(tbl12.FOXRestore) end
     if tbl12.FOXHighlight then pcall(function() tbl12.FOXHighlight:Destroy() end) end
-    tbl7.States["Anti Grab"] = false
     if tbl12.CleanupAutoClicker then tbl12.CleanupAutoClicker() end
     FunDance.isDancingV2 = false
     pcall(stopHipDanceV2, LocalPlayer.Character)
