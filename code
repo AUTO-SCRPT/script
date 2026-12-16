@@ -1,4 +1,3 @@
-
 local repo = "https://raw.githubusercontent.com/deividcomsono/Obsidian/refs/heads/main/"
 
 local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
@@ -3928,7 +3927,7 @@ function tbl12.RagKickAll()
     for _ = 1, 2 do
         for _, targetPlayer in ipairs(allPlayers) do
             local targetRoot = targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart")
-            if targetRoot then
+            if targetRoot and currentBlob.Parent then
                 task.spawn(function()
                     pcall(function()
                         if SetNetworkOwner then
@@ -4374,6 +4373,8 @@ local Tabs = {
     Fun = Window:AddTab("Fun", "smile"),
     Lag = Window:AddTab("Lag", "activity"),
     Anti = Window:AddTab("Anti", "shield"),
+    Pallets = Window:AddTab("Pallets", "package"),
+    FOX = Window:AddTab("FOX", "crosshair"),
     Misc = Window:AddTab("Misc", "settings-2"),
 }
 
@@ -5993,6 +5994,170 @@ do
     end)
 end
 
+do
+    local foxBox = Tabs.FOX:AddLeftGroupbox("FOX Aimbot")
+    local foxModule = nil
+    local foxOld = nil
+    local foxHooked = false
+    local foxHlToken = 0
+    local foxHighlight = Instance.new("Highlight")
+    foxHighlight.Name = "FOXTargetHighlight"
+    foxHighlight.FillColor = Color3.fromHex("8b5cf6")
+    foxHighlight.OutlineColor = Color3.fromHex("ffffff")
+    foxHighlight.FillTransparency = 0.5
+    foxHighlight.OutlineTransparency = 0
+    foxHighlight.Enabled = false
+    local hlOk = pcall(function()
+        foxHighlight.Parent = game:GetService("CoreGui")
+    end)
+    if not hlOk then
+        foxHighlight.Parent = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    end
+
+    local function foxGetTarget(maxDist, maxFov)
+        local cam = Workspace.CurrentCamera
+        if not cam then return nil end
+        local camPos = cam.CFrame.Position
+        local camLook = cam.CFrame.LookVector
+        local best = nil
+        local bestAngle = maxFov
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and p.Character then
+                local root = p.Character:FindFirstChild("HumanoidRootPart") or p.Character:FindFirstChild("Torso") or p.Character:FindFirstChild("Head")
+                local hum = p.Character:FindFirstChildOfClass("Humanoid")
+                if root and hum and hum.Health > 0 then
+                    local offset = root.Position - camPos
+                    local dist = offset.Magnitude
+                    if dist <= maxDist then
+                        local dot = camLook:Dot(offset.Unit)
+                        local angle = math.deg(math.acos(math.clamp(dot, -1, 1)))
+                        if angle < bestAngle then
+                            bestAngle = angle
+                            best = root
+                        end
+                    end
+                end
+            end
+        end
+        return best
+    end
+
+    local function foxRestore()
+        if foxHooked and foxModule and foxOld then
+            pcall(function() foxModule.RaycastFromCam = foxOld end)
+            foxHooked = false
+        end
+    end
+    tbl12.FOXRestore = foxRestore
+    tbl12.FOXHighlight = foxHighlight
+
+    foxBox:AddToggle("FOXAimbot", {
+        Text = "FOX Aimbot",
+        Default = false,
+        Callback = function(v)
+            if v then
+                local ok, mod = pcall(function()
+                    return require(LocalPlayer.PlayerScripts:WaitForChild("RaycastModule"))
+                end)
+                if not ok or type(mod) ~= "table" or type(mod.RaycastFromCam) ~= "function" then
+                    Library:Notify({ Title = "FOX", Description = "RaycastModule not found", Time = 3 })
+                    if Toggles.FOXAimbot then Toggles.FOXAimbot:SetValue(false) end
+                    return
+                end
+                foxModule = mod
+                if not foxOld then
+                    foxOld = mod.RaycastFromCam
+                end
+                foxHooked = true
+                mod.RaycastFromCam = function(p1, p2)
+                    if not foxHooked or flag11 then
+                        return foxOld(p1, p2)
+                    end
+                    local target = foxGetTarget(Options.FOXDistance or 34, Options.FOXFov or 35)
+                    if target then
+                        local cam = Workspace.CurrentCamera
+                        local camPos = cam.CFrame.Position
+                        local dir = (target.Position - camPos).Unit * 55
+                        local params = RaycastParams.new()
+                        params.FilterType = Enum.RaycastFilterType.Exclude
+                        params.FilterDescendantsInstances = { LocalPlayer.Character }
+                        params.IgnoreWater = true
+                        local hit = Workspace:Raycast(camPos, dir, params)
+                        if hit and hit.Instance and hit.Instance:IsDescendantOf(target.Parent) then
+                            return hit, hit.Instance.CFrame:ToObjectSpace(CFrame.new(hit.Position))
+                        end
+                    end
+                    return foxOld(p1, p2)
+                end
+                Library:Notify({ Title = "FOX", Description = "Enabled", Time = 2 })
+            else
+                foxRestore()
+            end
+        end,
+    })
+    foxBox:AddSlider("FOXDistance", {
+        Text = "Distance",
+        Default = 34,
+        Min = 5,
+        Max = 200,
+        Rounding = 0,
+        Compact = true,
+    })
+    foxBox:AddSlider("FOXFov", {
+        Text = "FOV",
+        Default = 35,
+        Min = 1,
+        Max = 180,
+        Rounding = 0,
+        Compact = true,
+    })
+    foxBox:AddToggle("FOXHighlight", {
+        Text = "Highlight Target",
+        Default = false,
+        Tooltip = "Highlights the player FOX would grab",
+        Callback = function(v)
+            foxHlToken = foxHlToken + 1
+            local myToken = foxHlToken
+            foxHighlight.Enabled = v
+            if not v then
+                foxHighlight.Adornee = nil
+                return
+            end
+            task.spawn(function()
+                while foxHighlight.Enabled and myToken == foxHlToken and not flag11 do
+                    local target = foxGetTarget(Options.FOXDistance or 34, Options.FOXFov or 35)
+                    local model = target and target.Parent
+                    if model and model:IsA("Model") then
+                        foxHighlight.Adornee = model
+                    else
+                        foxHighlight.Adornee = nil
+                    end
+                    RunService.RenderStepped:Wait()
+                end
+                if myToken == foxHlToken then
+                    foxHighlight.Adornee = nil
+                end
+            end)
+        end,
+    })
+
+    local palBox = Tabs.Pallets:AddLeftGroupbox("Anti Fall")
+    palBox:AddToggle("PalletsAntiFall", {
+        Text = "Anti Fall (Pallets)",
+        Default = false,
+        Tooltip = "Loads the no-fall-from-pallets script",
+        Callback = function(v)
+            if not v then return end
+            local ok, err = pcall(function()
+                loadstring(game:HttpGet("https://pastefy.app/ZFaNnKMh/raw"))()
+            end)
+            Library:Notify({ Title = "Pallets", Description = ok and "Anti-Fall loaded" or ("Failed: " .. tostring(err)), Time = 3 })
+            if not ok and Toggles.PalletsAntiFall then
+                Toggles.PalletsAntiFall:SetValue(false)
+            end
+        end,
+    })
+end
 ThemeManager:SetLibrary(Library)
 SaveManager:SetLibrary(Library)
 ThemeManager:SetFolder("FTAP")
@@ -6013,6 +6178,8 @@ Library:OnUnload(function()
     tbl8.AutoClicker = false
     tbl8.AntiGrab = false
     tbl8.GucciAntiGrab = false
+    if tbl12.FOXRestore then pcall(tbl12.FOXRestore) end
+    if tbl12.FOXHighlight then pcall(function() tbl12.FOXHighlight:Destroy() end) end
     tbl7.States["Anti Grab"] = false
     if tbl12.CleanupAutoClicker then tbl12.CleanupAutoClicker() end
     FunDance.isDancingV2 = false
