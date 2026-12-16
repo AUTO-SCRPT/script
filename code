@@ -1393,7 +1393,7 @@ function tbl12.SpawnToy(arg, arg2, arg3, arg4)
         return
     end
 
-    local v22, v23 = tbl12.Char()
+    local v22, v23, v24 = tbl12.Char()
     if not v23 then
         return
     end
@@ -5996,12 +5996,9 @@ end
 
 do
     local foxBox = Tabs.FOX:AddLeftGroupbox("FOX Aimbot")
-    local UIS = game:GetService("UserInputService")
     local foxModule = nil
     local foxOld = nil
     local foxHooked = false
-    local foxMouseDown = false
-    local foxConnB, foxConnE = nil, nil
     local foxDist = 34
     local foxFov = 35
     local foxHighlight = Instance.new("Highlight")
@@ -6043,8 +6040,6 @@ do
 
     local function foxRestore()
         foxHooked = false
-        if foxConnB then foxConnB:Disconnect() foxConnB = nil end
-        if foxConnE then foxConnE:Disconnect() foxConnE = nil end
         if foxModule and foxOld then
             pcall(function() foxModule.RaycastFromCam = foxOld end)
         end
@@ -6072,42 +6067,24 @@ do
                 if not foxOld then
                     foxOld = mod.RaycastFromCam
                 end
-                if not foxConnB then
-                    foxConnB = UIS.InputBegan:Connect(function(input)
-                        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                            foxMouseDown = true
-                        end
-                    end)
-                    foxConnE = UIS.InputEnded:Connect(function(input)
-                        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                            foxMouseDown = false
-                        end
-                    end)
-                end
                 foxHooked = true
                 mod.RaycastFromCam = function(p1, p2)
-                    if not foxHooked or flag11 or not foxMouseDown then
+                    if not foxHooked or flag11 then
                         return foxOld(p1, p2)
                     end
-                    local ok, hit, localCF = pcall(function()
-                        local target = foxGetTarget(foxDist, foxFov)
-                        if not target then return nil end
+                    local target = foxGetTarget(foxDist, foxFov)
+                    if target then
                         local cam = Workspace.CurrentCamera
-                        if not cam then return nil end
                         local camPos = cam.CFrame.Position
                         local dir = (target.Position - camPos).Unit * 55
                         local params = RaycastParams.new()
                         params.FilterType = Enum.RaycastFilterType.Exclude
                         params.FilterDescendantsInstances = { LocalPlayer.Character }
                         params.IgnoreWater = true
-                        local h = Workspace:Raycast(camPos, dir, params)
-                        if h and h.Instance and h.Instance:IsDescendantOf(target.Parent) then
-                            return h, h.Instance.CFrame:ToObjectSpace(CFrame.new(h.Position))
+                        local hit = Workspace:Raycast(camPos, dir, params)
+                        if hit and hit.Instance and hit.Instance:IsDescendantOf(target.Parent) then
+                            return hit, hit.Instance.CFrame:ToObjectSpace(CFrame.new(hit.Position))
                         end
-                        return nil
-                    end)
-                    if ok and hit then
-                        return hit, localCF
                     end
                     return foxOld(p1, p2)
                 end
