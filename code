@@ -2456,7 +2456,6 @@ local function stopKickTextureLoop()
     for _, c in ipairs(kickTexHB) do
         pcall(function() c:Disconnect() end)
     end
-    end
     table.clear(kickTexHB)
     for _, m in ipairs(Workspace:GetChildren()) do
         if m.Name == "CustomHoleModel" then
