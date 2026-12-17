@@ -1067,2084 +1067,3140 @@ function tbl12.ProcessPlayer(plr, isLoop, isServer)
     end
 end
 
-tbl8.RagdollInNK = true
-tbl8.DeleteShurInNK = true
-tbl8.EKI = false
-tbl9.NKOffset = 15
-tbl9.NKDelayMode = "Normal"
+tbl7.MethodQueue = { Workers = {}, Generations = {}, LoopTokens = {}, Epoch = 0 }
 
-do
-    local nkParts = {}
-
-    local function nkEKI(part, target)
-        if not part or not tbl8.EKI then return end
-        if typeof(sethiddenproperty) ~= "function" then return end
-        return pcall(function()
-            sethiddenproperty(part, "PhysicsRepRootPart", target)
-        end)
-    end
-
-    local function nkCleanup(plr)
-        if not plr then return end
-        local char, root, hum = tbl12.Char(plr)
-        if root then
-            local kickAP = root:FindFirstChild("KickAP")
-            local kickAO = root:FindFirstChild("KickAO")
-            local weldHRP = root:FindFirstChild("WeldHRP")
-            if kickAP then
-                kickAP:Destroy()
-            end
-            if kickAO then
-                kickAO:Destroy()
-            end
-            if weldHRP and hum and hum:FindFirstChild("Ragdolled") and hum.Ragdolled.Value then
-                weldHRP.Enabled = true
-            end
-            if tbl12.IsNetworkOwner(root) then
-                nkEKI(root, nil)
-            end
-        end
-        if char then
-            task.spawn(tbl12.ToggleMotor6D, char, true, true)
-            task.spawn(tbl12.ToggleCollisions, char, true)
+function tbl7.MethodQueue.Compact(worker)
+    local items = {}
+    local tail = 0
+    for i = worker.Head, worker.Tail do
+        local item = worker.Items[i]
+        if item then
+            tail = tail + 1
+            items[tail] = item
         end
     end
+    worker.Items = items
+    worker.Head = 1
+    worker.Tail = tail
+end
 
-    local function nkOffsetPos(originPos, i, n)
-        local off = tbl9.NKOffset or 15
-        if n <= 1 then
-            return originPos + Vector3.new(0, off, 0)
-        end
-        local ang = 6.2831853071795862 / n * (i - 1)
-        return originPos + Vector3.new(math.cos(ang) * 10, off, math.sin(ang) * 10)
+function tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+    if not (name and func and plr) then return end
+    owner = owner or name
+    local worker = tbl7.MethodQueue.Workers[name]
+    if not worker then
+        worker = { Items = {}, Pending = {}, Head = 1, Tail = 0, Running = false }
+        tbl7.MethodQueue.Workers[name] = worker
     end
-
-    local function nkGrabAndRelease(char, root)
-        tbl12.Grab(root)
-        local fast = tbl9.NKDelayMode == "Faster but worse" or not tbl9.NKDelayMode
-        if fast then
-            task.delay(0.2, tbl12.RNO, root)
-        elseif tbl9.NKDelayMode == "Normal" then
-            task.spawn(function()
-                task.wait()
-                tbl12.RNO(root)
-            end)
-        end
-        if tbl8.RagdollInNK then
-            task.spawn(tbl12.Ragdoll, char)
-        end
-        if tbl8.DeleteShurInNK then
-            task.spawn(tbl12.RemoveSticky, char)
-        end
-        tbl12.ToggleCollisions(char, false)
-        tbl12.RepositionLimbs(char, true)
+    local gen = tbl7.MethodQueue.Generations[owner] or 0
+    local pending = worker.Pending[plr]
+    if pending and pending.Owner == owner and pending.Epoch == tbl7.MethodQueue.Epoch and pending.Generation == gen then
+        return
     end
-
-    local function nkApplyKick(plr, myRoot, i, n)
-        local char, root, hum = tbl12.Char(plr)
-        local torso = char and char:FindFirstChild("Torso")
-        if not (char and root and hum and torso and hum.Health > 0) then
-            nkCleanup(plr)
-            return
-        end
-        local pos = nkOffsetPos(myRoot.Position, i, n)
-        local kickAP = root:FindFirstChild("KickAP")
-        local kickAO = root:FindFirstChild("KickAO")
-        local weldHRP = root:FindFirstChild("WeldHRP")
-        if not kickAP or not kickAO then
-            if kickAP then
-                kickAP:Destroy()
-            end
-            if kickAO then
-                kickAO:Destroy()
-            end
-            kickAP = Instance.new("BodyPosition")
-            local bodyGyro = Instance.new("BodyGyro")
-            kickAP.D = 200
-            kickAP.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-            kickAP.Position = pos
-            kickAP.Parent = root
-            bodyGyro.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-            bodyGyro.D = 200
-            bodyGyro.CFrame = CFrame.new()
-            bodyGyro.Parent = root
-            kickAP.Name = "KickAP"
-            bodyGyro.Name = "KickAO"
-        end
-        if weldHRP then
-            weldHRP.Enabled = false
-        end
-        kickAP.Position = pos
-        if tbl12.GetMagnitude(myRoot, root) <= 33 then
-            nkGrabAndRelease(char, root)
-        elseif tbl12.SNO(root) then
-            tbl12.Teleport(root, pos)
-            nkGrabAndRelease(char, root)
-        else
-            nkEKI(root, nil)
-            return
-        end
-        task.delay(0.6, function()
-            if tbl8.LoopApplyMethodT and tbl7.TargetMethods.Kick and tbl7.SelectedPlayers[plr] and tbl12.IsNetworkOwner(root) then
-                nkEKI(root, root)
-            end
-        end)
-    end
-
+    local item = { Callback = func, Player = plr, Owner = owner, Epoch = tbl7.MethodQueue.Epoch, Generation = gen }
+    worker.Tail = worker.Tail + 1
+    worker.Items[worker.Tail] = item
+    worker.Pending[plr] = item
+    if worker.Running then return end
+    worker.Running = true
     task.spawn(function()
-        while true do
-            task.wait()
-            if flag11 then break end
-            if not tbl8.LoopApplyMethodT then
-                for k in pairs(nkParts) do
-                    nkCleanup(k)
-                    nkParts[k] = nil
+        while not flag11 do
+            local nextItem = worker.Items[worker.Head]
+            if nextItem then
+                worker.Items[worker.Head] = nil
+                worker.Head = worker.Head + 1
+                local valid = nextItem.Epoch == tbl7.MethodQueue.Epoch
+                if valid then
+                    valid = nextItem.Generation == (tbl7.MethodQueue.Generations[nextItem.Owner] or 0)
+                end
+                if valid and nextItem.Player.Parent then
+                    local ok, result = pcall(nextItem.Callback, nextItem.Player)
+                    if not ok then
+                        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+                    end
+                    task.wait()
+                end
+                if worker.Pending[nextItem.Player] == nextItem then
+                    worker.Pending[nextItem.Player] = nil
+                end
+                if worker.Head > 128 and worker.Head > worker.Tail / 2 then
+                    tbl7.MethodQueue.Compact(worker)
                 end
             else
-                local _, myRoot, myHum = tbl12.Char()
-                if myRoot and myHum and myHum.Health > 0 and tbl7.TargetMethods.Kick then
-                    local list = {}
-                    for p in pairs(tbl7.SelectedPlayers) do
-                        if p and p.Parent and p:IsA("Player") then
-                            table.insert(list, p)
-                            nkParts[p] = true
-                        end
-                    end
-                    for k in pairs(nkParts) do
-                        if k and (not k.Parent or not tbl8.LoopApplyMethodT or not tbl7.SelectedPlayers[k]) then
-                            nkCleanup(k)
-                            nkParts[k] = nil
-                        end
-                    end
-                    if #list ~= 0 then
-                        for i, p in ipairs(list) do
-                            if flag11 then break end
-                            if myRoot and myHum and myHum.Health > 0 then
-                                nkApplyKick(p, myRoot, i, #list)
-                            end
-                        end
-                        if tbl9.NKDelayMode == "Normal" then
-                            task.wait()
-                        end
-                    end
-                end
+                break
             end
         end
-        for k in pairs(nkParts) do
-            nkCleanup(k)
-        end
+        worker.Items = {}
+        worker.Pending = {}
+        worker.Head = 1
+        worker.Tail = 0
+        worker.Running = false
     end)
 end
 
+function tbl7.MethodQueue.Cancel(name)
+    tbl7.MethodQueue.Generations[name] = (tbl7.MethodQueue.Generations[name] or 0) + 1
+end
 
-task.spawn(function()
-    while task.wait(0.15) do
-        if flag11 then return end
-        if not tbl8.DeleteShurInNK then continue end
-        local kicking = tbl8.LoopApplyMethodT or tbl8.LoopApplyMethodTServer or tbl7.KickServerState.Running
-        if not kicking then continue end
-        local methods = tbl7.TargetMethods
-        if not methods or not methods.Kick then continue end
-        local list = tbl12.GetTargets(tbl8.LoopApplyMethodTServer or tbl7.KickServerState.Running, tbl7.SelectedPlayers)
-        for _, plr in ipairs(list) do
-            local char = select(1, tbl12.Char(plr))
-            if char then
-                pcall(tbl12.RemoveSticky, char)
-            end
-        end
+function tbl12.RunPlayerMethod(name, func, plr, queue, owner)
+    if not func then return end
+    if queue then
+        tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+        return
     end
-end)
-
-local function startRagdollPalette()
-    task.spawn(function()
-        while tbl8.RagdollTargetEnabled and not flag11 do
-            task.wait()
-            toysFolder = Workspace:FindFirstChild(LocalPlayer.Name .. "SpawnedInToys") or toysFolder
-            local char = LocalPlayer.Character
-            local inPlot = LocalPlayer:FindFirstChild("InPlot")
-            if char and toysFolder and not (inPlot and inPlot.Value) then
-                local head, hrp, hum = GetHRH(char)
-                if head and hrp and hum and hum.Health > 0 then
-                    for _, v in ipairs(toysFolder:GetChildren()) do
-                        if v.Name == "PalletLightBrown" or v.Name == "RagdollTarget" then
-                            v.Name = "_rm"
-                            DestroyT(v)
-                        end
-                    end
-                    local pallet = NewToy("PalletLightBrown", hrp.CFrame * CFrame.new(0, 15, 20))
-                    if pallet then
-                        pallet.Name = "RagdollTarget"
-                        local soundPart = pallet:WaitForChild("SoundPart", 3)
-                        if soundPart then
-                            soundPart.CanCollide = false
-                            for _, p in ipairs(pallet:GetChildren()) do
-                                if p:IsA("BasePart") then p.Transparency = 1 end
-                            end
-                            local owned
-                            while tbl8.RagdollTargetEnabled do
-                                task.wait()
-                                owned = Ownerboat(soundPart)
-                                if not soundPart or not hrp then break end
-                                if (hrp.Position - soundPart.Position).Magnitude > 20 then break end
-                                if owned then break end
-                            end
-                            if owned and tbl8.RagdollTargetEnabled then
-                                soundPart.CanQuery = false
-                                local bp = Instance.new("BodyPosition")
-                                bp.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-                                bp.D = 100
-                                bp.Position = Vector3.new(0, 1000000, 0)
-                                bp.Parent = soundPart
-                                while tbl8.RagdollTargetEnabled and task.wait() and soundPart and soundPart.Parent do
-                                    pallet = toysFolder and toysFolder:FindFirstChild("RagdollTarget")
-                                    for _, plr in ipairs(GetAllTargets()) do
-                                        if tbl8.RagdollNow and pallet and plr.Character then
-                                            local _, root, hum2 = GetHRH(plr.Character)
-                                            if root and hum2 and hum2.Health > 0 then
-                                                soundPart.CFrame = root.CFrame
-                                                task.wait()
-                                                soundPart.CFrame = CFrame.new(0, 1000000, 0)
-                                                task.wait(0.075)
-                                            end
-                                        end
-                                    end
-                                end
-                                if pallet then DestroyT(pallet) end
-                            elseif pallet then
-                                DestroyT(pallet)
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        if toysFolder then
-            local t = toysFolder:FindFirstChild("RagdollTarget")
-            if t then DestroyT(t) end
-        end
-    end)
+    local ok, result = pcall(func, plr)
+    if not ok then
+        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+    end
 end
-
-local function getCharInfo()
-    local char = LocalPlayer.Character
+function tbl12.ToggleMotor6D(char, enabled, alsoSockets)
     if not char then return end
-    return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
-end
-
-local function smartFastSitOnce(model)
-    local _, hrp, hum = getCharInfo()
-    if not (hrp and hum) then return end
-    local seat = model:FindFirstChild("VehicleSeat", true)
-    if seat and not seat:FindFirstChild("SeatWeld") then
-        pcall(function() seat:Sit(hum) end)
-        local n = 0
-        while true do
-            task.wait(0.01)
-            n += 1
-            if seat:FindFirstChild("SeatWeld") or n > 10 then break end
-        end
-        if seat:FindFirstChild("SeatWeld") then
-            hum:ChangeState(Enum.HumanoidStateType.Jumping)
-        end
-        task.wait(0.5)
-    end
-end
-
-local function smartFastSitAllThenReturn(root)
-    local list = {}
-    for _, d in pairs(root:GetDescendants()) do
-        if d:IsA("Model") and table.find(ATTACK_TARGETS, d.Name) then
-            table.insert(list, d)
-        end
-    end
-    for _, m in ipairs(list) do
-        smartFastSitOnce(m)
-    end
-end
-
-task.spawn(function()
-    while task.wait(0.5) do
-        if flag11 then return end
-        tbl8.RagdollNow = tbl8.LoopApplyMethodT or tbl8.LoopApplyMethodTServer
-    end
-end)
-
-Players.PlayerRemoving:Connect(function(p)
-    tbl7.SelectedPlayers[p] = nil
-end)
-
-
-function tbl12.SpawnToy(arg, arg2, arg3, arg4)
-    if type(arg) ~= "string" or arg == "" then
-        return
-    end
-    tbl7.FailedToys = tbl7.FailedToys or {}
-    tbl7.States = tbl7.States or {}
-    tbl7.ToyAuraReserved = tbl7.ToyAuraReserved or {}
-    if tbl7.FailedToys[arg] then
-        return
-    end
-
-    toysFolder = Workspace:FindFirstChild(LocalPlayer.Name .. "SpawnedInToys") or toysFolder
-    if not toysFolder then
-        toysFolder = Workspace:WaitForChild(LocalPlayer.Name .. "SpawnedInToys", 5)
-    end
-    if not toysFolder then
-        return
-    end
-
-    local v22, v23 = tbl12.Char()
-    if not v23 then
-        return
-    end
-
-    local inPlot = LocalPlayer:FindFirstChild("InPlot")
-    local inOwnedPlot = LocalPlayer:FindFirstChild("InOwnedPlot")
-    local flag12 = (inPlot and inPlot.Value) and not (inOwnedPlot and inOwnedPlot.Value)
-    if flag12 and tbl7.States.Owning then
-        return
-    end
-
-    tbl7.States.Spawning = true
-    if flag12 then
-        tbl7.States.Owning = true
-    end
-
-    local can = LocalPlayer:FindFirstChild("CanSpawnToy")
-    if can and can.Value == false then
-        local t0 = tick()
-        repeat task.wait() until can.Value or tick() - t0 > 5 or flag11
-    end
-
-    local cframe
-    if flag12 then
-        cframe = CFrame.new(0, 25, 0)
-    else
-        cframe = v23.CFrame + Vector3.new(0, 15, 0)
-    end
-
-    local n38
-    if arg2 and typeof(arg2) == "CFrame" then
-        n38 = CFrame.new(arg2.Position) + Vector3.new(0, 0, 20)
-    else
-        n38 = CFrame.new(cframe.Position) + Vector3.new(0, 0, 20)
-    end
-
-    local rotation = Vector3.zero
-    local rotPart = Workspace:FindFirstChild("RotateOrientPart")
-    if rotPart then
-        rotation = rotPart.Rotation
-    end
-
-    local v25 = nil
-    local connection = toysFolder.ChildAdded:Connect(function(child)
-        if child.Name == arg and not v25 then
-            v25 = child
-            if arg4 then
-                tbl7.ToyAuraReserved[child] = true
+    local humanoid = char:FindFirstChild("Humanoid")
+    local torso = char:FindFirstChild("Torso")
+    humanoid = humanoid and humanoid:FindFirstChild("Ragdolled")
+    if not torso or not humanoid then return end
+    if not humanoid.Value then
+        for _, m in ipairs(torso:GetChildren()) do
+            if m:IsA("Motor6D") then
+                m.Enabled = enabled
             end
         end
-    end)
-
-    local cFrame2 = v23.CFrame
-    local cframe2 = CFrame.new(0, 10, 0)
-    local connection2 = nil
-
-    if flag12 then
-        pcall(function()
-            RunService:BindToRenderStep("STClient", Enum.RenderPriority.Camera.Value - 1, function()
-                if v23 and v23.Parent then
-                    v23.CFrame = cFrame2
-                end
-            end)
-        end)
-        connection2 = RunService.Heartbeat:Connect(function()
-            if v23 and v23.Parent then
-                cFrame2 = v23.CFrame
-                v23.CFrame = cframe2
+    end
+    if alsoSockets and (enabled == false or humanoid.Value) then
+        for _, limbName in ipairs({ "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Head" }) do
+            local limb = char:FindFirstChild(limbName)
+            local socket = limb and limb:FindFirstChild("BallSocketConstraint")
+            if socket then
+                socket.Enabled = enabled
             end
+        end
+    end
+end
+
+local nkLimbOffsets = {
+    Head = CFrame.new(0, 1.5, 0),
+    ["Left Arm"] = CFrame.new(-1.5, 0, 0),
+    ["Right Arm"] = CFrame.new(1.5, 0, 0),
+    ["Left Leg"] = CFrame.new(-0.5, -2, 0),
+    ["Right Leg"] = CFrame.new(0.5, -2, 0),
+    Torso = CFrame.new(),
+}
+
+function tbl12.RepositionLimbs(char, resetVel)
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local torso = char and char:FindFirstChild("Torso")
+    if not root or not torso then return end
+    local neck = torso:FindFirstChild("Neck")
+    if neck and neck.Enabled then return end
+    local look = root.CFrame.LookVector
+    local flat = Vector3.new(look.X, 0, look.Z)
+    if flat.Magnitude < 0.001 then return end
+    local cf = CFrame.lookAt(root.Position, root.Position + flat.Unit)
+    for limbName, offset in pairs(nkLimbOffsets) do
+        local limb = char:FindFirstChild(limbName)
+        if limb and limb:IsA("BasePart") then
+            local target = cf * offset
+            if limb.CFrame ~= target then
+                limb.CFrame = target
+            end
+            if resetVel then
+                tbl12.ResetVelocity(limb)
+            end
+        end
+    end
+end
+
+local destroyThread = nil
+local fallenPartsSaved = nil
+function tbl12.DestroyObject(model, part)
+    if not model or not model:IsA("Model") then return end
+    part = part or tbl12.FindNicePart(model)
+    if not part or part.Anchored or not tbl12.SNO(part) then return end
+    if fallenPartsSaved == nil then
+        local ok, v = pcall(function()
+            return Workspace.FallenPartsDestroyHeight
+        end)
+        fallenPartsSaved = (ok and type(v) == "number") and v or -500
+    end
+    pcall(function()
+        Workspace.FallenPartsDestroyHeight = fallenPartsSaved
+    end)
+    tbl12.PivotTo(model, CFrame.new(0, -11111, 0))
+    if destroyThread then
+        pcall(task.cancel, destroyThread)
+        destroyThread = nil
+    end
+    destroyThread = task.delay(math.max(0.08, math.min(0.25, LocalPlayer:GetNetworkPing() + 0.05)), function()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -10000
+        end)
+        task.wait()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -100
+        end)
+        destroyThread = nil
+    end)
+    task.delay(0.5, tbl12.RNO, part)
+    return true
+end
+
+local killDebounce = setmetatable({}, { __mode = "k" })
+function tbl12.Kill(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if hum and hum.Health ~= 0 and root and spawnLoc and tbl12.GetMagnitude(spawnLoc, root) < 15000 and not killDebounce[char] then
+        hum.BreakJointsOnDeath = false
+        hum:ChangeState(Enum.HumanoidStateType.Dead)
+        tbl12.DestroyObject(char, root)
+        killDebounce[char] = true
+        task.delay(1, function()
+            killDebounce[char] = nil
         end)
     end
+end
 
-    local now3 = tick()
-    task.spawn(function()
-        pcall(function()
-            SpawnToyRF:InvokeServer(arg, n38, rotation)
-        end)
-    end)
+function tbl12.ResolveDesync(plr)
+    local char, root, hum = tbl12.Char(plr)
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (char and root and hum and hum.Health ~= 0) then return end
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if not spawnLoc or tbl12.GetMagnitude(spawnLoc, root) >= 15000 then return end
+    if not tbl12.IsPartOwner(root) and not tbl12.SNO(root) then return false end
+    tbl12.ResetVelocity(root)
+    task.delay(0.35, tbl12.RNO, root)
+    return root.Parent ~= nil
+end
 
-    while true do
-        RunService.Heartbeat:Wait()
-        if flag12 then
-            task.spawn(function()
-                pcall(function()
-                    SpawnToyRF:InvokeServer(arg, n38, rotation)
-                end)
-            end)
-        end
-        if v25 or tick() - now3 > 1.3 or flag11 then
+function tbl12.BringPlayer(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local myChar, myRoot, myHum = tbl12.Char()
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (root and hum and hum.Health > 0 and myRoot and myHum and myHum.Health > 0) then return end
+    if not tbl12.IsNetworkOwner(root) and not tbl12.SNO(root) then return end
+    local targetCF = myRoot.CFrame * CFrame.new(0, 0, -5)
+    local parts = tbl12.QueryParts(char)
+    local cache = {}
+    for _ = 1, 3 do
+        if flag11 then break end
+        if root.Parent and char.Parent and hum.Health > 0 then
+            tbl12.PivotTo(char, targetCF * root.CFrame:Inverse() * char:GetPivot(), parts, cache)
+            for _, p in ipairs(parts) do
+                tbl12.ResetVelocity(p)
+            end
+            RunService.Heartbeat:Wait()
+        else
             break
         end
     end
-
-    if flag12 then
-        pcall(function()
-            RunService:UnbindFromRenderStep("STClient")
-        end)
-        if connection2 then
-            connection2:Disconnect()
+    for _, p in ipairs(parts) do
+        if p.Parent then
+            tbl12.ResetVelocity(p)
         end
-        if v23 and v23.Parent then
-            v23.CFrame = cFrame2
-        end
-        tbl7.States.Owning = false
     end
-
-    if connection then
-        connection:Disconnect()
+    if root.Parent then
+        tbl12.RNO(root)
     end
-
-    if not v25 then
-        v25 = toysFolder:FindFirstChild(arg)
-    end
-    if not v25 then
-        tbl7.FailedToys[arg] = true
-        task.delay(2, function()
-            tbl7.FailedToys[arg] = nil
-        end)
-    elseif arg4 then
-        tbl7.ToyAuraReserved[v25] = true
-    end
-
-    tbl7.States.Spawning = false
-    return v25
+    return root.Parent ~= nil and hum.Health > 0
 end
 
-function tbl12.DestroyToy(model)
-    if model and model:IsA("Model") then
-        pcall(function() DestroyToyRE:FireServer(model) end)
-    end
-end
-
-function tbl12.BlackHole(arg, arg2)
-    local v22, v23, v24 = tbl12.Char()
-    if v23 and v24 and v24.Health ~= 0 and arg then
-        local tbl17 = {}
-        for i = 1, 12 do
-            local NinjaShuriken = tbl12.SpawnToy("NinjaShuriken")
-            local stickyPart = NinjaShuriken and NinjaShuriken:WaitForChild("StickyPart", 0.25)
-            local soundPart = NinjaShuriken and NinjaShuriken:WaitForChild("SoundPart", 0.25)
-            if stickyPart and soundPart and tbl12.SNO(soundPart) then
-                soundPart.CFrame = CFrame.new(0, 1e10, 0)
-                table.insert(tbl17, NinjaShuriken)
-            end
-        end
-        for _, v25 in pairs(tbl17) do
-            if v25.Parent and v25:FindFirstChild("StickyPart") and v25:FindFirstChild("SoundPart") then
-                if StickyPartEvent then
-                    StickyPartEvent:FireServer(v25.StickyPart, arg, arg2 or CFrame.new(0, 0, 0))
-                end
-            end
-        end
-    end
-end
-local gucciBrokenSeats = setmetatable({}, { __mode = "k" })
-local gucciBusySeats = setmetatable({}, { __mode = "k" })
-tbl8.RagdollInRG = false
-
-function tbl12.RemoveGucci(arg)
-    local v22, v23, v24 = tbl12.Char()
-    local v25, v26, v27 = tbl12.Char(arg)
-    local v28, v29 = tbl12.GetInventory(arg)
-    if not (v24 and v24.Health > 0 and v23 and v28) then
+function tbl12.BreakHoldable(model, timeout, disableRigid)
+    local myChar, _, myHum = tbl12.Char()
+    local myArm = myChar and myChar:FindFirstChild("Left Arm")
+    local leftGripAttachment = myArm and myArm:FindFirstChild("LeftGripAttachment")
+    local holdPart = model and model:FindFirstChild("HoldPart")
+    local holdItemRemoteFunction = holdPart and holdPart:WaitForChild("HoldItemRemoteFunction", 0.45)
+    local dropItemRemoteFunction = holdItemRemoteFunction and holdPart:WaitForChild("DropItemRemoteFunction", 0.45)
+    local rigidConstraint = dropItemRemoteFunction and holdPart:WaitForChild("RigidConstraint", 0.45)
+    if not (myChar and myHum and leftGripAttachment and holdItemRemoteFunction and dropItemRemoteFunction and rigidConstraint) then
         return false
     end
-
-    local function breakSeat(arg2)
-        if not (arg2 and arg2.Parent) or gucciBusySeats[arg2] then
-            return
+    if disableRigid then
+        rigidConstraint.Enabled = false
+    end
+    local t0 = tick()
+    while true do
+        local state = myChar.Parent and model.Parent and leftGripAttachment.Parent and rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+        if state then
+            state = tick() - t0 < (timeout or 0.6)
         end
-        if gucciBrokenSeats[arg2] then
-            return
-        end
-        if (arg2:IsA("VehicleSeat") or arg2:IsA("Seat")) and not arg2.Occupant then
-            gucciBusySeats[arg2] = true
-            if tbl8.RagdollInRG and v26 then
-                tbl12.SNO(v26, 1.5)
-            end
-            if v24.Sit then
-                v24.Sit = false
-                task.wait(0.1)
-            end
-            local now3 = tick()
-            local flag12 = false
-            local conn = arg2.ChildAdded:Connect(function(child)
-                if child.Name == "SeatWeld" then
-                    child.Enabled = false
-                    child:Destroy()
-                    flag12 = true
-                end
+        if state then
+            task.spawn(function()
+                pcall(holdItemRemoteFunction.InvokeServer, holdItemRemoteFunction, model, myChar)
             end)
-            while true do
-                pcall(function() arg2:Sit(v24) end)
-                task.wait()
-                if flag12 or tick() - now3 > 0.5 or not arg2.Parent or v24.Health <= 0 or flag11 then
-                    break
-                end
-            end
-            v24.Sit = false
-            if not flag12 then
-                v24.Sit = true
-                task.wait(0.05)
-                v24.Sit = false
-                conn:Disconnect()
-                gucciBusySeats[arg2] = nil
-                return
-            end
-            gucciBrokenSeats[arg2] = true
-            conn:Disconnect()
-            conn = arg2.ChildAdded:Connect(function(child)
-                local _, hrp = tbl12.Char()
-                if child.Name == "SeatWeld" and child.Part1 ~= hrp then
-                    gucciBrokenSeats[arg2] = nil
-                    conn:Disconnect()
-                end
-            end)
-            gucciBusySeats[arg2] = nil
+            task.wait()
+        else
+            break
         end
     end
-
-    local seatPart = v27 and v27.SeatPart
-    if seatPart and not v27.Sit then
-        gucciBrokenSeats[seatPart] = nil
-        return breakSeat(seatPart)
-    end
-    for _, v30 in v28:GetChildren() do
-        if v30:IsA("Model") then
-            local vehicleSeat = v30:FindFirstChildWhichIsA("VehicleSeat") or v30:FindFirstChildWhichIsA("Seat")
-            if vehicleSeat then
-                breakSeat(vehicleSeat)
-            end
-        end
-    end
-    if v29 then
-        for _, v30 in v29:GetChildren() do
-            if v30:IsA("Model") then
-                local vehicleSeat = v30:FindFirstChildWhichIsA("VehicleSeat") or v30:FindFirstChildWhichIsA("Seat")
-                if vehicleSeat then
-                    breakSeat(vehicleSeat)
-                end
-            end
-        end
-    end
-    return true
-end
-
-function tbl12.ResetGucciSeat(seat)
-    gucciBrokenSeats[seat] = nil
-    gucciBusySeats[seat] = nil
-end
-
-
-local AutoClickerPoses = {
-    Default = {
-        ["Right Arm"] = { 0, 0, 0 },
-        ["Left Arm"] = { 0, 0, 0 },
-        ["Right Leg"] = { 0, 0, 0 },
-        ["Left Leg"] = { 0, 0, 0 },
-        Head = { 0, 0, 0 },
-        Torso = { 0, 0, 0 },
-        BodyPos = { 0, 0, -5 },
-    },
-    ["Shoulder-Sitting"] = {
-        ["Right Arm"] = { 30, 0, -40 },
-        ["Left Arm"] = { 30, 0, 40 },
-        ["Right Leg"] = { 76, 7, 29 },
-        ["Left Leg"] = { 76, 7, -29 },
-        Head = { -20, 0, 0 },
-        Torso = { 8, 0, 0 },
-        BodyPos = { 0, 2.3, 1 },
-    },
-    ["JoJo Stand"] = {
-        ["Right Arm"] = { -16, 0.3, -6.7 },
-        ["Left Arm"] = { -2, 0, 0 },
-        ["Right Leg"] = { -16, 22.5, -1 },
-        ["Left Leg"] = { -18.4, 40, -2 },
-        Head = { -21.9, 17.8, 0 },
-        Torso = { 9.6, 27.1, 0 },
-        BodyPos = { -2.8, 1.3, 2.75 },
-    },
-    Blowjob = {
-        ["Right Arm"] = { 90, 0, 0 },
-        ["Left Arm"] = { 90, 0, 0 },
-        ["Right Leg"] = { -95, 0, 15 },
-        ["Left Leg"] = { -95, 0, -15 },
-        Head = { -25, 0, 0 },
-        Torso = { 0, 0, 0 },
-        BodyPos = { 0, -2.1, -1.4 },
-    },
-    ["Standing Sex"] = {
-        ["Right Arm"] = { 110, 0, -30 },
-        ["Left Arm"] = { 110, 0, 30 },
-        ["Right Leg"] = { 75, 0, 20 },
-        ["Left Leg"] = { 75, 0, -20 },
-        Head = { -10, 0, 0 },
-        Torso = { 0, 0, 0 },
-        BodyPos = { 0, 0, -1.2 },
-    },
-    ["Doggy-Pose Sex"] = {
-        ["Right Arm"] = { 100, 0, 0 },
-        ["Left Arm"] = { 100, 0, 0 },
-        ["Right Leg"] = { 90, 0, 40 },
-        ["Left Leg"] = { 90, 0, -40 },
-        Head = { 90, 0, 0 },
-        Torso = { 100, -180, 0 },
-        BodyPos = { 0, -1.4, -1.4 },
-    },
-    ["Missionary Sex"] = {
-        ["Right Arm"] = { 0, 0, 0 },
-        ["Left Arm"] = { 0, 0, 0 },
-        ["Right Leg"] = { 0, 0, 45 },
-        ["Left Leg"] = { 0, 0, -45 },
-        Head = { -45, 0, 0 },
-        Torso = { 90, 0, 0 },
-        BodyPos = { 0, -1.4, -1.4 },
-    },
-}
-
-local SelectedPlayersAC = {}
-local SelectedPoseName = "Default"
-tbl8.AutoClicker = false
-tbl8.RagdollInAC = true
-tbl8.CustomACPoseCenter = false
-tbl9.AutoClickerOffset = CFrame.new(0, 0, -5)
-tbl9.AutoClickerTransparency = 0
-tbl9.SelectedACPoseCenter = nil
-tbl7.ACRotation = {
-    ["Right Arm"] = Vector3.zero,
-    ["Left Arm"] = Vector3.zero,
-    ["Right Leg"] = Vector3.zero,
-    ["Left Leg"] = Vector3.zero,
-    Head = Vector3.zero,
-    Torso = Vector3.zero,
-}
-tbl7.ACOffset = {
-    ["Right Arm"] = Vector3.new(1, 0.5, 0),
-    ["Left Arm"] = Vector3.new(-1, 0.5, 0),
-    ["Right Leg"] = Vector3.new(0, 1, 0),
-    ["Left Leg"] = Vector3.new(0, 1, 0),
-    Head = Vector3.new(0, 1, 0),
-}
-
-tbl7.States.Ragdolling = tbl7.States.Ragdolling or false
-function tbl12.Ragdoll(arg)
-    if not arg or not arg.Parent or tbl7.States.Ragdolling then
-        return
-    end
-    local head = arg:FindFirstChild("Head")
-    local torso = head and arg:FindFirstChild("Torso")
-    local humanoid = torso and arg:FindFirstChild("Humanoid")
-    local ragdolled = humanoid and humanoid:FindFirstChild("Ragdolled")
-
-    if ragdolled and ragdolled.Value == false then
-        tbl7.States.Ragdolling = true
-        toysFolder = Workspace:FindFirstChild(LocalPlayer.Name .. "SpawnedInToys") or toysFolder
-        local ragdollRSC = (toysFolder and toysFolder:FindFirstChild("RagdollRSC")) or tbl12.SpawnToy("PalletLightBrown")
-        local soundPart = ragdollRSC and ragdollRSC:WaitForChild("SoundPart", 0.5)
-        local main = soundPart and ragdollRSC:WaitForChild("Main", 0.5)
-        if not main or not tbl12.SNO(soundPart) then
-            tbl7.States.Ragdolling = false
-            if ragdollRSC then tbl12.DestroyToy(ragdollRSC) end
-            return
-        end
-        ragdollRSC.Name = "RagdollRSC"
-
-        for _, child in pairs(ragdollRSC:GetChildren()) do
-            if child:IsA("BasePart") then
-                child.CanCollide = false
-            end
-        end
-
-        if not main:FindFirstChild("RagdollBP") then
-            local bodyPosition = Instance.new("BodyPosition")
-            bodyPosition.Name = "RagdollBP"
-            bodyPosition.D = 1500
-            bodyPosition.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-            bodyPosition.Position = Vector3.new(0, 100000, 0)
-            bodyPosition.Parent = main
-        end
-
-        local now3 = tick()
-        while true do
-            soundPart.Position = torso.Position
-            soundPart.AssemblyLinearVelocity = Vector3.new(0, -10, 0)
-            task.wait(0.1)
-            if ragdolled.Value or not main.Parent or not arg.Parent or not head:FindFirstChild("PartOwner") or tick() - now3 > 0.5 then
-                break
-            end
-        end
-
-        tbl7.States.Ragdolling = false
-        return ragdolled.Value
-    end
-end
-
-function tbl12.LoadACPreset(pose)
-    if not pose then return false end
-    local bodyOffset = pose.BodyOffset
-    if not bodyOffset and pose.BodyPos then
-        bodyOffset = CFrame.new(tonumber(pose.BodyPos[1]) or 0, tonumber(pose.BodyPos[2]) or 0, tonumber(pose.BodyPos[3]) or -5)
-    end
-    if bodyOffset then
-        tbl9.AutoClickerOffset = bodyOffset
-    end
-    local rotation = pose.Rotation or pose
-    for k in pairs(tbl7.ACRotation) do
-        local v = rotation[k]
-        if v then
-            if typeof(v) == "Vector3" then
-                tbl7.ACRotation[k] = v
-            else
-                tbl7.ACRotation[k] = Vector3.new(tonumber(v[1]) or 0, tonumber(v[2]) or 0, tonumber(v[3]) or 0)
-            end
-        end
-    end
-    if pose.LimbOffsets then
-        for k in pairs(tbl7.ACOffset) do
-            local v = pose.LimbOffsets[k]
-            if v then
-                if typeof(v) == "Vector3" then
-                    tbl7.ACOffset[k] = v
-                else
-                    tbl7.ACOffset[k] = Vector3.new(tonumber(v[1]) or 0, tonumber(v[2]) or 0, tonumber(v[3]) or 0)
-                end
-            end
-        end
-    end
-    return true
-end
-
-function tbl12.GetACPose(arg)
-    return tbl9.AutoClickerOffset, tbl7.ACRotation, tbl7.ACOffset
-end
-
-tbl12.LoadACPreset(AutoClickerPoses.Default)
-
-task.spawn(function()
-    local tbl16 = {}
-    local obj = setmetatable({}, { __mode = "k" })
-    local tbl17 = { "Torso", "Right Leg", "Left Leg", "Right Arm", "Left Arm", "Head" }
-    local tbl18 = {
-        ["Right Leg"] = Vector3.new(0, 1, 0),
-        ["Left Leg"] = Vector3.new(0, 1, 0),
-        ["Right Arm"] = Vector3.new(1, 0.5, 0),
-        ["Left Arm"] = Vector3.new(-1, 0.5, 0),
-        Head = Vector3.new(0, 1, 0),
-    }
-
-    local function fn22(arg)
-        local v22 = obj[arg]
-        obj[arg] = nil
-        if v22 then
-            if v22.TransparencyConnection then
-                v22.TransparencyConnection:Disconnect()
-            end
-            for k, v23 in pairs(v22.Transparency) do
-                if k.Parent then
-                    k.LocalTransparencyModifier = v23
-                end
-            end
-        end
-        local character = (v22 and v22.Character) or select(1, tbl12.Char(arg))
-        local torso = character and character:FindFirstChild("Torso")
-        if torso then
-            local autoClickerBP = torso:FindFirstChild("AutoClickerBP")
-            local autoClickerBG = torso:FindFirstChild("AutoClickerBG")
-            if autoClickerBP then autoClickerBP:Destroy() end
-            if autoClickerBG then autoClickerBG:Destroy() end
-        end
-        if character then
-            for _, v23 in ipairs(tbl17) do
-                local v24 = character:FindFirstChild(v23)
-                if v24 then
-                    if v23 == "Torso" or v23 == "Head" then
-                        v24.CanCollide = true
-                    end
-                    local ballSocketConstraint = v24:FindFirstChild("BallSocketConstraint")
-                    if ballSocketConstraint then
-                        ballSocketConstraint.LimitsEnabled = true
-                        ballSocketConstraint.TwistLimitsEnabled = true
-                        local v25 = tbl18[v23]
-                        if v25 and ballSocketConstraint.Attachment1 then
-                            ballSocketConstraint.Attachment1.Position = v25
-                        end
-                    end
-                    local bg = v24:FindFirstChild("AutoClickerBG")
-                    if bg then bg:Destroy() end
-                end
-            end
-        end
-    end
-
-    tbl12.CleanupAutoClicker = function()
-        for k in pairs(obj) do
-            fn22(k)
-        end
-    end
-
-    while task.wait() do
-        if tbl8.GCNileEngine then
-            task.wait(0.2)
-            continue
-        end
-        local selectedPlayersAC = SelectedPlayersAC
-
-        if flag11 then
-            for k in pairs(selectedPlayersAC) do
-                fn22(k)
-            end
-            return
-        end
-
-        for k in pairs(tbl16) do
-            if not selectedPlayersAC[k] then
-                fn22(k)
-                tbl16[k] = nil
-            end
-        end
-
-        if not tbl8.AutoClicker then
-            for k in pairs(selectedPlayersAC) do
-                fn22(k)
-            end
-            while not tbl8.AutoClicker and not flag11 do
-                task.wait(0.15)
-            end
-            if flag11 then return end
-        end
-
-        local v22, v23, v24 = tbl12.Char()
-        local torso = v22 and v22:FindFirstChild("Torso")
-        local selectedACPoseCenter = LocalPlayer
-        local torso2, v25, v26 = v22, v23, v24
-        torso2 = torso2 and torso2:FindFirstChild("Torso")
-
-        if tbl8.AutoClicker then
-            local head = v22 and v22:FindFirstChild("Head")
-            if head and head.CanCollide then head.CanCollide = false end
-            if torso and torso.CanCollide then torso.CanCollide = false end
-        end
-
-        for k, on in pairs(selectedPlayersAC) do
-            if not on then continue end
-            if v23 and v24 and v24.Health > 0 and torso then
-                if v25 and v26 and v26.Health > 0 and torso2 then
-                    if k == selectedACPoseCenter then
-                        if tbl16[k] then
-                            fn22(k)
-                            tbl16[k] = nil
-                        end
-                    else
-                        tbl16[k] = true
-                        local v27, v28, v29 = tbl12.Char(k)
-                        local tbl19 = obj[k]
-
-                        if tbl19 and tbl19.Character ~= v27 then
-                            fn22(k)
-                            tbl19 = nil
-                        end
-
-                        local torso3 = tbl19 and tbl19.Character == v27 and tbl19.Parts.Torso or (v27 and v27:FindFirstChild("Torso"))
-
-                        if v29 and torso3 then
-                            local v30, v31, v32 = tbl12.GetACPose(k)
-
-                            if not tbl19 or tbl19.Character ~= v27 then
-                                tbl19 = {
-                                    Character = v27,
-                                    Gyros = {},
-                                    GyroTargets = {},
-                                    Parts = {},
-                                    RagdollParts = {},
-                                    Sockets = {},
-                                    SocketAttachments = {},
-                                    LimbOffsets = {},
-                                    RotationValues = {},
-                                    RotationFrames = {},
-                                    Transparency = {},
-                                }
-                                obj[k] = tbl19
-                                local v33 = tbl19
-                                local v34 = k
-                                v33.TransparencyConnection = v27.DescendantAdded:Connect(function(descendant)
-                                    if obj[v34] ~= v33 or not descendant:IsA("BasePart") then
-                                        return
-                                    end
-                                    v33.Transparency[descendant] = descendant.LocalTransparencyModifier
-                                    descendant.LocalTransparencyModifier = tbl9.AutoClickerTransparency
-                                end)
-                            end
-
-                            for _, limbName in ipairs(tbl17) do
-                                local p = v27:FindFirstChild(limbName)
-                                if p then tbl19.Parts[limbName] = p end
-                            end
-                            tbl19.Parts.Torso = torso3
-
-                            local bodyPosition = tbl19.BodyPosition
-                            if not bodyPosition or bodyPosition.Parent ~= torso3 then
-                                bodyPosition = torso3:FindFirstChild("AutoClickerBP") or Instance.new("BodyPosition")
-                                bodyPosition.Name = "AutoClickerBP"
-                                bodyPosition.D = 800
-                                bodyPosition.P = 20000
-                                bodyPosition.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-                                bodyPosition.Parent = torso3
-                                tbl19.BodyPosition = bodyPosition
-                                tbl19.BodyTarget = nil
-                            end
-
-                            local position = (v25.CFrame * v30).Position
-                            if tbl19.BodyTarget ~= position then
-                                bodyPosition.Position = position
-                                tbl19.BodyTarget = position
-                            end
-
-                            local cframe = CFrame.lookAt(torso3.Position, Vector3.new(torso2.Position.X, torso3.Position.Y, torso2.Position.Z))
-
-                            for _, v33 in ipairs(tbl17) do
-                                local v34 = tbl19.Parts[v33]
-                                if not v34 or v34.Parent ~= v27 then
-                                    v34 = v27:FindFirstChild(v33)
-                                    tbl19.Parts[v33] = v34
-                                end
-                                if v34 then
-                                    if v33 == "Torso" or v33 == "Head" then
-                                        v34.CanCollide = false
-                                    end
-
-                                    local ballSocketConstraint = tbl19.Sockets[v33]
-                                    if not ballSocketConstraint or not ballSocketConstraint.Parent then
-                                        ballSocketConstraint = v34:FindFirstChild("BallSocketConstraint")
-                                        tbl19.Sockets[v33] = ballSocketConstraint
-                                        tbl19.SocketAttachments[v33] = ballSocketConstraint and ballSocketConstraint.Attachment1
-                                        tbl19.LimbOffsets[v33] = nil
-                                    end
-
-                                    if ballSocketConstraint then
-                                        if ballSocketConstraint.LimitsEnabled then
-                                            ballSocketConstraint.LimitsEnabled = false
-                                        end
-                                        if ballSocketConstraint.TwistLimitsEnabled then
-                                            ballSocketConstraint.TwistLimitsEnabled = false
-                                        end
-                                        local v35 = v32[v33]
-                                        local v36 = tbl19.SocketAttachments[v33]
-                                        if v35 and v36 and tbl19.LimbOffsets[v33] ~= v35 then
-                                            v36.Position = v35
-                                            tbl19.LimbOffsets[v33] = v35
-                                        end
-                                    end
-
-                                    local autoClickerBG = tbl19.Gyros[v33]
-                                    if not autoClickerBG or autoClickerBG.Parent ~= v34 then
-                                        autoClickerBG = v34:FindFirstChild("AutoClickerBG") or Instance.new("BodyGyro")
-                                        autoClickerBG.Name = "AutoClickerBG"
-                                        autoClickerBG.D = 500
-                                        autoClickerBG.P = 7500
-                                        autoClickerBG.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-                                        autoClickerBG.Parent = v34
-                                        tbl19.Gyros[v33] = autoClickerBG
-                                        tbl19.GyroTargets[v33] = nil
-                                    end
-
-                                    local v35 = v31[v33]
-                                    if typeof(v35) ~= "Vector3" then
-                                        v35 = Vector3.zero
-                                    end
-                                    if tbl19.RotationValues[v33] ~= v35 then
-                                        tbl19.RotationValues[v33] = v35
-                                        tbl19.RotationFrames[v33] = CFrame.Angles(math.rad(v35.X), math.rad(v35.Y), math.rad(v35.Z))
-                                    end
-
-                                    local v36 = tbl19.RotationFrames[v33]
-                                    local cFrame2
-                                    if v33 == "Torso" then
-                                        cFrame2 = cframe * v36
-                                    else
-                                        cFrame2 = torso3.CFrame * v36
-                                    end
-                                    if tbl19.GyroTargets[v33] ~= cFrame2 then
-                                        autoClickerBG.CFrame = cFrame2
-                                        tbl19.GyroTargets[v33] = cFrame2
-                                    end
-                                end
-                            end
-
-                            local n36 = v23.Position - torso3.Position
-                            if n36:Dot(n36) < 900 or tbl12.SNO(torso3) then
-                                tbl12.Grab(torso3)
-                                local ragdolled = v29:FindFirstChild("Ragdolled")
-                                if tbl8.RagdollInAC and ragdolled and not ragdolled.Value then
-                                    task.spawn(tbl12.Ragdoll, v27)
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-end)
-
-local BlackholeTextures = {
-    ["Void"] = "118291966494307",
-    ["Dark Void"] = "8039917116",
-    ["Sand Storm"] = "15637811539",
-    ["Elite Purple"] = "15062760533",
-    ["Realistic Blackhole"] = "92962502578497",
-    ["Blackhole-1"] = "135816436418786",
-    ["Blackhole-2"] = "15601115261",
-    ["Blackhole-3"] = "111278758469077",
-    ["Blackhole-4"] = "9765237467",
-    ["tanpopo black hole1"] = "99340233207059",
-    ["tanpopo black hole2"] = "81101997556973",
-    ["tanpopo black hole3"] = "108336765562063",
-    ["tanpopo black hole4"] = "76490441012398",
-    ["tanpopo black hole5"] = "9528329581",
-    ["tanpopo black hole7"] = "13481688755",
-}
-local SelectedBHTexture = "Void"
-
-
-tbl8.KickTexture = false
-local bhAssetCache = {}
-local kickTexConn = nil
-local kickTexHB = {}
-
-local function loadBHAsset(assetId)
-    local id = tostring(assetId or "118291966494307"):gsub("%D", "")
-    if id == "" then id = "118291966494307" end
-    if bhAssetCache[id] then
-        return bhAssetCache[id]:Clone()
-    end
-    local ok, obj = pcall(function()
-        return game:GetObjects("rbxassetid://" .. id)[1]
-    end)
-    if not ok or not obj then
-        ok, obj = pcall(function()
-            local m = InsertService:LoadAsset(tonumber(id))
-            return m and (m:GetChildren()[1] or m)
-        end)
-    end
-    if not ok or not obj then
-        return nil
-    end
-    bhAssetCache[id] = obj
-    return obj:Clone()
-end
-
-local function resolveBHSelection()
-    local name = SelectedBHTexture or "Void"
-    if name == "Random" then
-        local pool = {
-            "Void", "Dark Void", "Sand Storm", "Elite Purple", "Realistic Blackhole",
-            "Blackhole-1", "Blackhole-2", "Blackhole-3", "Blackhole-4",
-            "tanpopo black hole1", "tanpopo black hole2", "tanpopo black hole3",
-            "tanpopo black hole4", "tanpopo black hole5", "tanpopo black hole7",
-        }
-        name = pool[math.random(1, #pool)]
-    end
-    local id = BlackholeTextures[name] or tostring(name):gsub("%D", "")
-    if not id or id == "" then id = "118291966494307" end
-    local scale
-    if name == "Sand Storm" or id == "15637811539" then
-        scale = 0.5
-    elseif BlackholeTextures[name] then
-        scale = 1.8
-    else
-        scale = 1
-    end
-    local yOff = (name == "Elite Purple" or id == "15062760533" or tostring(name):lower():find("purple")) and 4 or 0
-    return name, id, scale, yOff
-end
-
-local function sanitizePart(p)
-    if p:IsA("BasePart") then
-        p.CanCollide = false
-        p.CanTouch = false
-        p.CanQuery = false
-        p.Massless = true
-    elseif p:IsA("TouchTransmitter") or p:IsA("ClickDetector") or p:IsA("ProximityPrompt") then
-        pcall(function() p:Destroy() end)
-    end
-end
-
-local function scaleNumberSeq(seq, mul)
-    if typeof(seq) ~= "NumberSequence" then return seq end
-    local kps = {}
-    for _, kp in ipairs(seq.Keypoints) do
-        table.insert(kps, NumberSequenceKeypoint.new(kp.Time, kp.Value * mul, kp.Envelope * mul))
-    end
-    return NumberSequence.new(kps)
-end
-local function applyCustomHole(hole)
-    if not tbl8.KickTexture or not hole or not hole.Parent then return end
-    if hole:GetAttribute("HasCustomHole") then return end
-    task.wait(0.08)
-    if not hole.Parent or not tbl8.KickTexture then return end
-
-    hole.Transparency = 1
-    hole.CanCollide = false
-    hole.CanTouch = false
-    hole.CanQuery = false
-    hole.Massless = true
-    hole:GetPropertyChangedSignal("Transparency"):Connect(function()
-        if hole.Transparency ~= 1 then hole.Transparency = 1 end
-    end)
-
-    local name, id, scale, yOff = resolveBHSelection()
-    local model = loadBHAsset(id)
-    if not model then return end
-
-    hole:SetAttribute("HasCustomHole", true)
-    local lockedCF = hole.CFrame * CFrame.new(0, yOff, 0)
-    hole.Anchored = true
-    hole.CFrame = lockedCF
-    hole.AssemblyLinearVelocity = Vector3.zero
-    hole.AssemblyAngularVelocity = Vector3.zero
-
-    model.Name = "CustomHoleModel"
-    model.Parent = Workspace
-
-    for _, d in pairs(model:GetDescendants()) do
-        if d:IsA("Sound") then
-            pcall(function()
-                d.Volume = math.max(d.Volume, 0.5)
-                if not d.Playing then d:Play() end
-            end)
-        end
-    end
-
-    if scale ~= 1 then
-        pcall(function()
-            if model:IsA("Model") and model.ScaleTo then
-                model:ScaleTo(scale)
-            elseif model:IsA("BasePart") then
-                model.Size = model.Size * scale
-            end
-        end)
-    end
-
-    for _, d in ipairs(model:GetDescendants()) do sanitizePart(d) end
-    if model:IsA("BasePart") then sanitizePart(model) end
-    model.DescendantAdded:Connect(sanitizePart)
-
-    local rot = CFrame.Angles(math.rad(90), 0, 0)
-    local sizeCache = {}
-
-    local function cacheScale(obj)
-        if obj:IsA("BasePart") then
-            sizeCache[obj] = { Size = obj.Size }
-        elseif obj:IsA("SpecialMesh") or obj:IsA("BlockMesh") or obj:IsA("CylinderMesh") then
-            sizeCache[obj] = { Scale = obj.Scale }
-        elseif obj:IsA("Attachment") then
-            sizeCache[obj] = { Position = obj.Position }
-        elseif obj:IsA("ParticleEmitter") then
-            sizeCache[obj] = { Size = obj.Size, Speed = obj.Speed }
-        elseif obj:IsA("Beam") then
-            sizeCache[obj] = { Width0 = obj.Width0, Width1 = obj.Width1, CurveSize0 = obj.CurveSize0, CurveSize1 = obj.CurveSize1 }
-        elseif obj:IsA("Trail") then
-            sizeCache[obj] = { WidthScale = obj.WidthScale }
-        elseif obj:IsA("PointLight") or obj:IsA("SurfaceLight") or obj:IsA("SpotLight") then
-            sizeCache[obj] = { Range = obj.Range }
-        end
-    end
-
-    if model:IsA("Model") then
-        local bboxCF = select(1, model:GetBoundingBox())
-        for _, part in pairs(model:GetDescendants()) do
-            if part:IsA("BasePart") then
-                part.Anchored = false
-                part.CanCollide = false
-                part.CanTouch = false
-                part.CanQuery = false
-                part.Massless = true
-                part.CFrame = hole.CFrame * rot * bboxCF:ToObjectSpace(part.CFrame)
-                local w = Instance.new("WeldConstraint")
-                w.Part0 = part
-                w.Part1 = hole
-                w.Parent = part
-                for _, att in pairs(part:GetChildren()) do
-                    if att:IsA("Attachment") then
-                        att.CFrame = rot * att.CFrame
-                    end
-                end
-            end
-        end
-    elseif model:IsA("BasePart") then
-        model.Anchored = false
-        model.CanCollide = false
-        model.CanTouch = false
-        model.CanQuery = false
-        model.Massless = true
-        model.CFrame = hole.CFrame * rot
-        for _, att in pairs(model:GetChildren()) do
-            if att:IsA("Attachment") then
-                att.CFrame = rot * att.CFrame
-            end
-        end
-        local w = Instance.new("WeldConstraint")
-        w.Part0 = model
-        w.Part1 = hole
-        w.Parent = model
-    end
-
-    cacheScale(model)
-    for _, d in pairs(model:GetDescendants()) do
-        cacheScale(d)
-    end
-
-    local spinSpeed = 40
-    local angle = 0
-    local shrinking = false
-    local life = 1
-    local shrinkRate = 1.2
-    local maxLife = 5
-    local born = os.clock()
-    local hb
-
-    local function beginShrink()
-        if shrinking then return end
-        shrinking = true
-        for _, d in pairs(model:GetDescendants()) do
-            if d:IsA("BasePart") then d.Anchored = true end
-        end
-        if model:IsA("BasePart") then model.Anchored = true end
-    end
-
-    hole.AncestryChanged:Connect(function(_, parent)
-        if not parent then beginShrink() end
-    end)
-
-    hb = RunService.Heartbeat:Connect(function(dt)
-        if not model or not model.Parent then
-            if hb then hb:Disconnect() end
-            return
-        end
-
-        if not shrinking and os.clock() - born >= maxLife then
-            beginShrink()
-        end
-
-        if not shrinking and hole and hole.Parent then
-            angle = (angle + dt * spinSpeed) % 360
-            hole.CFrame = lockedCF * CFrame.Angles(0, math.rad(angle), 0)
-            hole.AssemblyLinearVelocity = Vector3.zero
-            hole.AssemblyAngularVelocity = Vector3.zero
-        end
-
-        if shrinking then
-            life = life - dt * shrinkRate
-            if life <= 0 then
-                if hb then hb:Disconnect() end
-                pcall(function() model:Destroy() end)
-                return
-            end
-            for obj, data in pairs(sizeCache) do
-                if obj and obj.Parent then
-                    if obj:IsA("BasePart") and data.Size then
-                        obj.Size = data.Size * life
-                    elseif (obj:IsA("SpecialMesh") or obj:IsA("BlockMesh") or obj:IsA("CylinderMesh")) and data.Scale then
-                        obj.Scale = data.Scale * life
-                    elseif obj:IsA("Attachment") and data.Position then
-                        obj.Position = data.Position * life
-                    elseif obj:IsA("ParticleEmitter") then
-                        if data.Size then obj.Size = scaleNumberSeq(data.Size, life) end
-                    elseif obj:IsA("Beam") then
-                        if data.Width0 then obj.Width0 = data.Width0 * life end
-                        if data.Width1 then obj.Width1 = data.Width1 * life end
-                    elseif data.Range then
-                        obj.Range = data.Range * life
-                    end
-                end
-            end
-        end
-    end)
-    table.insert(kickTexHB, hb)
-end
-
-local function onDescendantAdded(inst)
-    if not tbl8.KickTexture then return end
-    if inst.Name == "Drone" then
-        task.defer(function() pcall(function() inst:Destroy() end) end)
-        return
-    end
-    if inst.Name == "BillboardGui" and inst:IsA("BillboardGui") then
-        local function hide()
-            inst.Enabled = false
-            for _, d in pairs(inst:GetDescendants()) do
-                pcall(function() d.BackgroundTransparency = 1 end)
-                pcall(function() d.TextTransparency = 1 end)
-                pcall(function() d.ImageTransparency = 1 end)
-            end
-        end
-        hide()
-        inst.Changed:Connect(hide)
-        inst.DescendantAdded:Connect(hide)
-        return
-    end
-    if inst.Name == "Hole" and inst:IsA("BasePart") then
-        task.spawn(applyCustomHole, inst)
-    end
-end
-
-local function startKickTextureLoop()
-    if kickTexConn then return end
-    pcall(function()
-        local _, id = resolveBHSelection()
-        loadBHAsset(id)
-    end)
-    for _, d in ipairs(Workspace:GetDescendants()) do
-        if d.Name == "Hole" and d:IsA("BasePart") then
-            task.spawn(applyCustomHole, d)
-        end
-    end
-    kickTexConn = Workspace.DescendantAdded:Connect(onDescendantAdded)
-end
-
-local function stopKickTextureLoop()
-    if kickTexConn then
-        kickTexConn:Disconnect()
-        kickTexConn = nil
-    end
-    for _, c in ipairs(kickTexHB) do
-        pcall(function() c:Disconnect() end)
-    end
-    table.clear(kickTexHB)
-    for _, m in ipairs(Workspace:GetChildren()) do
-        if m.Name == "CustomHoleModel" then
-            pcall(function() m:Destroy() end)
-        end
-    end
-end
-
-task.spawn(function()
-    for _, id in pairs(BlackholeTextures) do
-        pcall(loadBHAsset, id)
-        task.wait(0.15)
-    end
-end)
-
-local bhPreviewModel = nil
-local bhPreviewHB = nil
-
-local function clearBHVisuals()
-    if bhPreviewHB then
-        pcall(function() bhPreviewHB:Disconnect() end)
-        bhPreviewHB = nil
-    end
-    if bhPreviewModel then
-        pcall(function() bhPreviewModel:Destroy() end)
-        bhPreviewModel = nil
-    end
-    for _, m in ipairs(Workspace:GetChildren()) do
-        if m.Name == "BHPreviewModel" then
-            pcall(function() m:Destroy() end)
-        end
-    end
-end
-
-local function spawnBHPreview(inputName)
-    clearBHVisuals()
-    local _, root, hum = tbl12.Char()
-    if not (root and hum and hum.Health > 0) then return end
-    local name, id, scale, yOff
-    if inputName and inputName ~= SelectedBHTexture then
-        SelectedBHTexture = inputName
-    end
-    name, id, scale, yOff = resolveBHSelection()
-    local model = loadBHAsset(id)
-    if not model then
-        Library:Notify({ Title = "FTAP", Description = "Preview failed to load asset", Time = 3 })
-        return
-    end
-    model.Name = "BHPreviewModel"
-    for _, d in ipairs(model:GetDescendants()) do sanitizePart(d) end
-    if model:IsA("BasePart") then sanitizePart(model) end
-    if scale ~= 1 then
-        pcall(function()
-            if model:IsA("Model") and model.ScaleTo then
-                model:ScaleTo(scale)
-            elseif model:IsA("BasePart") then
-                model.Size = model.Size * scale
-            end
-        end)
-    end
-    for _, d in pairs(model:GetDescendants()) do
-        if d:IsA("Sound") then
-            pcall(function()
-                d.Volume = math.max(d.Volume, 0.5)
-                if not d.Playing then d:Play() end
-            end)
-        end
-    end
-    model.Parent = Workspace
-    local baseCF = root.CFrame * CFrame.new(0, 5, -12) * CFrame.new(0, yOff, 0)
-    if model:IsA("Model") then
-        model:PivotTo(baseCF)
-    elseif model:IsA("BasePart") then
-        model.CFrame = baseCF
-    end
-    bhPreviewModel = model
-    local angle = 0
-    bhPreviewHB = RunService.Heartbeat:Connect(function(dt)
-        if not model or not model.Parent then
-            if bhPreviewHB then bhPreviewHB:Disconnect() bhPreviewHB = nil end
-            return
-        end
-        angle = (angle + dt * 40) % 360
-        local base = root.Parent and (root.CFrame * CFrame.new(0, 5, -12) * CFrame.new(0, yOff, 0)) or baseCF
-        if model:IsA("Model") then
-            model:PivotTo(base * CFrame.Angles(0, math.rad(angle), 0))
-        elseif model:IsA("BasePart") then
-            model.CFrame = base * CFrame.Angles(0, math.rad(angle), 0)
-        end
-    end)
-    Library:Notify({ Title = "FTAP", Description = "Preview: " .. tostring(name), Time = 2 })
-end
-
-local FunDance = {
-    currentDanceRawTableV2 = {},
-    danceListV2 = { "Loading..." },
-    activeDanceDataV2 = nil,
-    selectedDanceNameV2 = "",
-    isDancingV2 = false,
-    poseConnectionV2 = nil,
-    frameIndexV2 = 1,
-    frameTimerV2 = 0,
-}
-local SKIP_PARTS = { HumanoidRootPart = true, Handle = true, LArmIKPart = true, RArmIKPart = true }
-local function parseCFrameData(t)
-    return CFrame.new(t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9], t[10], t[11], t[12])
-end
-
-local function stopHipDanceV2(arg)
-    if FunDance.poseConnectionV2 then
-        FunDance.poseConnectionV2:Disconnect()
-        FunDance.poseConnectionV2 = nil
-    end
-    if arg then
-        local h = arg:FindFirstChildOfClass("Humanoid")
-        if h then
-            h.PlatformStand = false
-            h.AutoRotate = true
-        end
-    end
-end
-
-local function startHipDanceV2(arg)
-    if not FunDance.activeDanceDataV2 then return end
-    stopHipDanceV2(arg)
-    local root = arg:WaitForChild("HumanoidRootPart")
-    local h = arg:WaitForChild("Humanoid")
-    if RagdollRemote then
-        pcall(function() RagdollRemote:FireServer(root, 9999999) end)
-    end
-    local position = root.Position
-    local ws = h.WalkSpeed > 0 and h.WalkSpeed or 16
-    local fc = #FunDance.activeDanceDataV2.frames
-    if fc == 0 then return end
-
-    local currentYaw = math.atan2(-root.CFrame.LookVector.X, -root.CFrame.LookVector.Z)
-    FunDance.frameIndexV2 = 1
-    FunDance.frameTimerV2 = 0
-    FunDance.poseConnectionV2 = RunService.Heartbeat:Connect(function(dt)
-        if not arg.Parent or not root.Parent then return end
-        local md = h.MoveDirection
-        if md.Magnitude > 0.01 then
-            currentYaw = math.atan2(-md.X, -md.Z)
-        end
-        if (root.Position - position).Magnitude > 8 then
-            position = root.Position
-        end
-        if md.Magnitude > 0.01 then
-            position += md * ws * dt
-        end
-        local base = CFrame.new(position) * CFrame.Angles(0, currentYaw, 0)
-        root.CFrame = base
-        root.AssemblyLinearVelocity = Vector3.zero
-
-        FunDance.frameTimerV2 = FunDance.frameTimerV2 + dt
-        local wr = false
-        if FunDance.activeDanceDataV2.interval <= FunDance.frameTimerV2 then
-            FunDance.frameTimerV2 = FunDance.frameTimerV2 - FunDance.activeDanceDataV2.interval
-            FunDance.frameIndexV2 = FunDance.frameIndexV2 + 1
-            if fc < FunDance.frameIndexV2 then
-                FunDance.frameIndexV2 = 1
-                wr = true
-            end
-        end
-
-        local fA = FunDance.activeDanceDataV2.frames[FunDance.frameIndexV2]
-        local fB = FunDance.activeDanceDataV2.frames[FunDance.frameIndexV2 < fc and FunDance.frameIndexV2 + 1 or 1]
-        local alpha = wr and 1 or (FunDance.frameTimerV2 / FunDance.activeDanceDataV2.interval)
-
-        for pn, cfd in pairs(fA.parts) do
-            if not SKIP_PARTS[pn] then
-                local p = arg:FindFirstChild(pn)
-                if p and p:IsA("BasePart") then
-                    local od = fB.parts[pn] or cfd
-                    p.CFrame = base * parseCFrameData(cfd):Lerp(parseCFrameData(od), alpha)
-                    p.AssemblyLinearVelocity = Vector3.zero
-                end
-            end
-        end
-    end)
-end
-
-local function refreshDanceV2List()
-    local nt = {}
-    local ok, result = pcall(function()
-        return game:HttpGet("https://raw.githubusercontent.com/dcus-official/PoopHub/refs/heads/main/Assets/Emote/List_Json.lua")
-    end)
-    if ok and result then
-        local ok2, r2 = pcall(function()
-            local ch = loadstring(result)
-            if ch then return ch() end
-        end)
-        if ok2 and type(r2) == "table" then
-            for k, v in pairs(r2) do
-                nt[k] = v
-            end
-        end
-    end
-    pcall(function()
-        if not isfolder("tanpopoHub") then makefolder("tanpopoHub") end
-        if not isfolder("tanpopoHub/FTAP") then makefolder("tanpopoHub/FTAP") end
-        if not isfolder("tanpopoHub/FTAP/Emote") then makefolder("tanpopoHub/FTAP/Emote") end
-    end)
-    local ok2, files = pcall(function()
-        return listfiles("tanpopoHub/FTAP/Emote")
-    end)
-    if ok2 and type(files) == "table" then
-        for _, fp in ipairs(files) do
-            if fp:match("%.dance$") then
-                local name = fp:gsub("\\", "/"):match("([^/]+)%.dance$")
-                if name then
-                    local ok3, c = pcall(readfile, fp)
-                    if ok3 and c then nt[name] = c end
-                end
-            end
-        end
-    end
-    if next(nt) == nil then
-        if #FunDance.danceListV2 == 0 then
-            FunDance.danceListV2 = { "No dances found" }
-        end
-        return FunDance.danceListV2
-    end
-    FunDance.currentDanceRawTableV2 = nt
-    local nl = {}
-    for k in pairs(FunDance.currentDanceRawTableV2) do
-        table.insert(nl, k)
-    end
-    table.sort(nl)
-    FunDance.danceListV2 = nl
-    return nl
-end
-
-LocalPlayer.CharacterAdded:Connect(function(c)
-    task.wait(0.2)
-    if FunDance.isDancingV2 and FunDance.activeDanceDataV2 then
-        task.wait(0.3)
-        startHipDanceV2(c)
-    end
-end)
-
-
-function tbl12.FormatPlayer(arg, arg2, arg3)
-    local plr
-    if type(arg) ~= "string" then plr = arg else plr = Players:FindFirstChild(arg) end
-    if plr == nil then return "???" end
-    if plr == LocalPlayer and arg3 then return "You" end
-    if arg2 then return string.format("%s\n(@%s)", plr.DisplayName, plr.Name) end
-    return string.format("%s (@%s)", plr.DisplayName, plr.Name)
-end
-
-local NotifSounds = {
-    "rbxassetid://134119055334162",
-    "rbxassetid://135103601014582",
-    "rbxassetid://126172750038425",
-}
-local NamedNotifSounds = {
-    IPhone = "rbxassetid://139746569667955",
-    Ding = "rbxassetid://97643101798871",
-    ["Steam Notification"] = "rbxassetid://139308638407157",
-    ["Steam Achievement"] = "rbxassetid://78959439349986",
-    Mobile = "rbxassetid://131935970184832",
-    Blump = "rbxassetid://129485210015224",
-    Alert = "rbxassetid://134026118100102",
-    Soundful = "rbxassetid://105733192844099",
-    Drum = "rbxassetid://96628258513206",
-}
-
-tbl7.NotificationSettings = {
-    Enabled = true,
-    Events = {
-        ["Kicked Player"] = true,
-        ["Player Left"] = true,
-        ["Player Rejoined"] = true,
-        ["Packet Lag"] = true,
-        ["Line Lag"] = true,
-        ["Friend Join"] = true,
-    },
-    Templates = {
-        ["Kicked Player"] = "%kickedPlayer% has been kicked.",
-        ["Player Left"] = "%leftPlayer% left the server.",
-        ["Player Rejoined"] = "%rejoinedPlayer% rejoined and was restored to %listCount% list(s).",
-        ["Friend Join"] = "%friendPlayer% (friend) joined the server.",
-    },
-}
-tbl7.KickLogs = setmetatable({}, { __mode = "k" })
-tbl7.PacketData = setmetatable({}, { __mode = "k" })
-tbl7.LineData = setmetatable({}, { __mode = "k" })
-tbl7.PlayerDropdowns = tbl7.PlayerDropdowns or {}
-tbl9.BlackHoles = 0
-tbl8.NotifSoundEnabled = true
-tbl9.NotifVolume = 1
-tbl9.KickNotifSound = "Random"
-tbl9.LeaveNotifSound = "Random"
-local _notifLastSound = nil
-local leftListCache = {}
-
-local function playNotifSound(kind)
-    if not tbl8.NotifSoundEnabled then return end
-    local pick = (kind == "leave" or kind == "rejoin" or kind == "friend") and tbl9.LeaveNotifSound or tbl9.KickNotifSound
-    local soundId
-    if pick == "Random" or not pick or pick == "" then
-        local pool = {}
-        for _, id in ipairs(NotifSounds) do
-            if id ~= _notifLastSound then table.insert(pool, id) end
-        end
-        if #pool == 0 then pool = NotifSounds end
-        soundId = pool[math.random(1, #pool)]
-    else
-        soundId = NamedNotifSounds[pick] or pick
-        if not tostring(soundId):find("rbxassetid") then
-            soundId = "rbxassetid://" .. tostring(soundId):gsub("%D", "")
-        end
-    end
-    _notifLastSound = soundId
-    pcall(function()
-        local sound = Instance.new("Sound")
-        sound.SoundId = soundId
-        sound.Volume = (tbl9.NotifVolume or 1) * 0.4
-        sound.Parent = Workspace
-        sound:Play()
-        Debris:AddItem(sound, 5)
-    end)
-end
-
-local function fn18(desc, title, soundId, time)
-    if flag11 then return end
-    if not tbl7.NotificationSettings.Enabled then return end
-    playNotifSound(title)
-    Library:Notify({
-        Title = title or "FTAP",
-        Description = desc,
-        Time = time or 5,
-    })
-end
-
-function tbl12.NotifyEvent(eventName, vars, title)
-    local ns = tbl7.NotificationSettings
-    if not ns.Enabled or not ns.Events[eventName] then
-        return
-    end
-    local str6 = ns.Templates[eventName]
-    if type(str6) ~= "string" then
-        if eventName == "Packet Lag" or eventName == "Line Lag" then
-            fn18(vars and vars.message or eventName, title or eventName, nil, vars and vars.time or 5)
-            return
-        end
-        return
-    end
-    for k, v24 in pairs(vars or {}) do
-        str6 = str6:gsub("%" .. k .. "%", function()
-            return tostring(v24)
-        end)
-    end
-    fn18(str6, title or eventName)
-end
-
-tbl7.KickLogsById = tbl7.KickLogsById or {}
-
-local function kickNotifyName(plr)
-    local ok, name = pcall(function()
-        if tbl12.FormatPlayer then
-            return tbl12.FormatPlayer(plr)
-        end
-        return string.format("%s (@%s)", plr.DisplayName, plr.Name)
-    end)
-    if ok and name then return name end
-    return plr and plr.Name or "???"
-end
-
-function tbl12.NotifyKick(plr)
-    if not plr then return end
-    if not tbl7.NotificationSettings or not tbl7.NotificationSettings.Enabled then return end
-    if tbl7.NotificationSettings.Events and tbl7.NotificationSettings.Events["Kicked Player"] == false then
-        return
-    end
-    local uid = plr.UserId
-    if tbl7.KickLogsById[uid] and (os.clock() - tbl7.KickLogsById[uid]) < 8 then
-        return
-    end
-    tbl7.KickLogsById[uid] = os.clock()
-    tbl7.KickLogs[plr] = true
-    local name = kickNotifyName(plr)
-    pcall(function()
-        Library:Notify({
-            Title = "Player Kicked",
-            Description = name .. " has been kicked.",
-            Time = 5,
-        })
-    end)
-    pcall(playNotifSound, "kick")
-end
-
-
-tbl9.IsBarrierBroken = false
-tbl7.States = tbl7.States or {}
-tbl7.States.Owning = false
-tbl7.ToyAuraReserved = tbl7.ToyAuraReserved or {}
-tbl7.FailedToys = tbl7.FailedToys or {}
-
-function tbl12.IsBarrierBroken()
-    if tbl9.IsBarrierBroken then
-        return true
-    end
-    local waypoints = Workspace:FindFirstChild("Waypoints")
-    local blueHouse = waypoints and waypoints:FindFirstChild("BlueHouse")
-    if not blueHouse then
+    if rigidConstraint.Attachment1 ~= leftGripAttachment then
         return false
     end
-    local Boombox = tbl12.SpawnToy("Boombox", blueHouse.CFrame, 4)
-    task.wait(2)
-    if Boombox and Boombox.Parent then
-        tbl12.DestroyToy(Boombox)
-        tbl9.IsBarrierBroken = true
-        task.spawn(function()
-            if Library.Labels and Library.Labels.BarrierStatus then
-                pcall(function()
-                    Library.Labels.BarrierStatus:SetText("Current barrier status: 🔴")
-                end)
-            end
-        end)
-        return true
-    end
-    if Boombox then
-        tbl12.DestroyToy(Boombox)
-    end
-    return false
-end
-
-task.spawn(function()
-    task.wait(1.5)
-    pcall(tbl12.IsBarrierBroken)
-end)
-
-tbl8.BreakBarrier = false
-tbl8.DeleteBarriers = false
-local barrier_flag12 = false
-local barrier_flag13 = false
-
-function tbl12.SetNoclipBarriers(on)
-    tbl8.DeleteBarriers = on
-    local plots = Workspace:FindFirstChild("Plots")
-    if not plots then return end
-    for _, child in ipairs(plots:GetChildren()) do
-        local barrier = child:FindFirstChild("Barrier")
-        if barrier then
-            for _, child2 in ipairs(barrier:GetChildren()) do
-                if child2:IsA("BasePart") and child2.Name == "PlotBarrier" then
-                    child2.CanCollide = not on
-                end
-            end
-        end
-    end
-end
-
-function tbl12.RunBarrierBreak()
-    barrier_flag12 = tbl8.BreakBarrier and not flag11
-    if not barrier_flag12 or barrier_flag13 then
-        return
-    end
-    barrier_flag13 = true
-
     task.spawn(function()
-        local FoodHamburger = nil
-        local v20 = nil
-        local v21 = nil
-        local flag14 = false
-
-        local function fn21()
-            if v21 and v20 and v20.Parent and LocalPlayer.Character and v20:IsDescendantOf(LocalPlayer.Character) then
-                tbl12.Teleport(v20, v21)
-            end
-            v21 = nil
-            v20 = nil
-            if flag14 then
-                tbl7.States.Owning = false
-                flag14 = false
-            end
-            if FoodHamburger then
-                tbl7.ToyAuraReserved[FoodHamburger] = nil
-                tbl12.DestroyToy(FoodHamburger)
-                FoodHamburger = nil
-            end
-        end
-
-        local ok, result = pcall(function()
-            if tbl12.IsBarrierBroken() then
-                if barrier_flag12 then
-                    Library:Notify({ Title = "FTAP", Description = "Barrier is already broken!", Time = 5 })
-                    if Toggles and Toggles.DeleteBarriers then
-                        pcall(function() Toggles.DeleteBarriers:SetValue(true) end)
-                    else
-                        tbl12.SetNoclipBarriers(true)
-                    end
-                end
-                return
-            end
-
-            while true do
-                barrier_flag12 = tbl8.BreakBarrier and not flag11
-                if barrier_flag12 and task.wait() then
-                    local v22, v23, v24 = tbl12.Char()
-
-                    if not (v23 and v24 and v24.Health > 0) or tbl7.States.Owning then
-                        continue
-                    else
-                        local function fn22()
-                            return barrier_flag12 and LocalPlayer.Character == v22 and v23.Parent and v24.Health > 0
-                        end
-
-                        FoodHamburger = tbl12.SpawnToy("FoodHamburger", nil, 4, true)
-
-                        if not FoodHamburger then
-                            continue
-                        else
-                            local holdPart = FoodHamburger:WaitForChild("HoldPart", 0.35)
-                            local holdItemRemoteFunction = holdPart and holdPart:WaitForChild("HoldItemRemoteFunction", 0.35)
-                            local rigidConstraint = holdItemRemoteFunction and holdPart:WaitForChild("RigidConstraint", 0.35)
-
-                            if not (fn22() and holdItemRemoteFunction and rigidConstraint) then
-                                fn21()
-                                continue
-                            else
-                                while fn22() and tbl7.States.Owning do
-                                    task.wait()
-                                end
-
-                                if not fn22() then
-                                    fn21()
-                                    break
-                                else
-                                    local cFrame2 = v23.CFrame
-                                    v20 = v23
-                                    v21 = cFrame2
-                                    flag14 = true
-                                    tbl7.States.Owning = true
-                                    local blueHouse = Workspace:FindFirstChild("Waypoints") and Workspace.Waypoints:FindFirstChild("BlueHouse")
-                                    if blueHouse then
-                                        tbl12.Teleport(v23, blueHouse)
-                                    end
-                                    local now2 = os.clock()
-
-                                    while true do
-                                        task.wait()
-                                        local inPlotInst = LocalPlayer:FindFirstChild("InPlot")
-                                        local inPlotVal = inPlotInst and inPlotInst.Value
-                                        if not (not fn22() or inPlotVal or os.clock() - now2 > 0.7) then
-                                            continue
-                                        end
-                                        break
-                                    end
-
-                                    local inPlotInst = LocalPlayer:FindFirstChild("InPlot")
-                                    local inPlotVal = inPlotInst and inPlotInst.Value
-                                    if not fn22() or not inPlotVal then
-                                        fn21()
-                                        continue
-                                    else
-                                        local v25 = FoodHamburger
-
-                                        task.spawn(function()
-                                            if fn22() and v25.Parent and holdItemRemoteFunction.Parent then
-                                                pcall(function()
-                                                    holdItemRemoteFunction:InvokeServer(v25, v22)
-                                                end)
-                                            end
-                                        end)
-
-                                        local now3 = os.clock()
-
-                                        while true do
-                                            task.wait()
-                                            if not (not fn22() or not rigidConstraint.Parent or rigidConstraint.Attachment1 or os.clock() - now3 > 0.7) then
-                                                continue
-                                            end
-                                            break
-                                        end
-
-                                        if not fn22() or not rigidConstraint.Parent or not rigidConstraint.Attachment1 then
-                                            fn21()
-                                            continue
-                                        else
-                                            tbl12.DestroyToy(FoodHamburger)
-                                            tbl7.ToyAuraReserved[FoodHamburger] = nil
-                                            FoodHamburger = nil
-                                            task.wait(0.5)
-                                            fn21()
-
-                                            if not fn22() then
-                                                break
-                                            else
-                                                task.wait(1)
-
-                                                if barrier_flag12 and tbl12.IsBarrierBroken() then
-                                                    Library:Notify({ Title = "FTAP", Description = "Barrier has been broken!", Time = 5 })
-                                                    if Toggles and Toggles.DeleteBarriers then
-                                                        pcall(function() Toggles.DeleteBarriers:SetValue(true) end)
-                                                    else
-                                                        tbl12.SetNoclipBarriers(true)
-                                                    end
-                                                    if Library.Labels and Library.Labels.BarrierStatus then
-                                                        pcall(function()
-                                                            Library.Labels.BarrierStatus:SetText("Current barrier status: 🔴")
-                                                        end)
-                                                    end
-                                                    break
-                                                else
-                                                    continue
-                                                end
-                                            end
-                                        end
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-
-                break
-            end
-        end)
-
-        fn21()
-        barrier_flag13 = false
-
-        if not ok then
-            warn("[House Barrier] " .. tostring(result))
-        end
+        pcall(dropItemRemoteFunction.InvokeServer, dropItemRemoteFunction, model)
     end)
-end
-local TOOL_CONFIGS = {
-    ToolPickaxe = {
-        REAL_NAME = "ToolPickaxe",
-        POS_X = -0.5, POS_Y = 0.5, POS_Z = 0.8,
-        ANGLE_Z = 90, FLAT_Y = 90,
-        OFFSET_X = 220, OFFSET_Y = 0, OFFSET_Z = 0,
-    },
-    ToolCleaver = {
-        REAL_NAME = "ToolCleaver",
-        POS_X = 0, POS_Y = -0.5, POS_Z = 0.8,
-        ANGLE_Z = 90, FLAT_Y = 90,
-        OFFSET_X = 230, OFFSET_Y = 0, OFFSET_Z = 0,
-    },
-    ToolCleaver2 = {
-        REAL_NAME = "ToolCleaver",
-        POS_X = -1, POS_Y = -1.7, POS_Z = 0.5,
-        ANGLE_Z = 90, FLAT_Y = 361,
-        OFFSET_X = 195, OFFSET_Y = 0, OFFSET_Z = 0,
-    },
-    ToolPencil = {
-        REAL_NAME = "ToolPencil",
-        POS_X = 0, POS_Y = -1, POS_Z = -0.2,
-        ANGLE_Z = 90, FLAT_Y = -180,
-        OFFSET_X = 0, OFFSET_Y = 0, OFFSET_Z = 0,
-    },
-    NinjaKunai = {
-        REAL_NAME = "NinjaKunai",
-        POS_X = 0, POS_Y = -1, POS_Z = 0.2,
-        ANGLE_Z = 90, FLAT_Y = 90,
-        OFFSET_X = -360, OFFSET_Y = 0, OFFSET_Z = 0,
-    },
-    NinjaShuriken = {
-        REAL_NAME = "NinjaShuriken",
-        POS_X = 0, POS_Y = 0, POS_Z = 0,
-        ANGLE_Z = 90, FLAT_Y = 90,
-        OFFSET_X = 0, OFFSET_Y = 0, OFFSET_Z = 0,
-    },
-    NinjaKatana = {
-        REAL_NAME = "NinjaKatana",
-        POS_X = 0, POS_Y = -0.5, POS_Z = 0.5,
-        ANGLE_Z = 90, FLAT_Y = 90,
-        OFFSET_X = 180, OFFSET_Y = 0, OFFSET_Z = 0,
-    },
-    ToolDiggingForkRusty = {
-        REAL_NAME = "ToolDiggingForkRusty",
-        POS_X = 0, POS_Y = -0.5, POS_Z = 0.6,
-        ANGLE_Z = 90, FLAT_Y = 90,
-        OFFSET_X = 200, OFFSET_Y = 0, OFFSET_Z = 0,
-    },
-}
-
-local KickCfg = {
-    Tinko = false,
-    kickitemToggle = false,
-    AntikickT = false,
-    ToolAntiKick = false,
-    AntikickResetToggle = false,
-    AntikickLeaveToggle = false,
-    kickitemName = "SpookyCandle1",
-    antiKickToolName = "ToolPickaxe",
-}
-local shurikenAntiKickActive = false
-local expandedStickies = {}
-local currentMult = {}
-
-local function GetRealName(key, cfg)
-    return (cfg and cfg.REAL_NAME) or key
+    dropItemRemoteFunction:Destroy()
+    local t1 = tick()
+    while true do
+        RunService.Heartbeat:Wait()
+        if not rigidConstraint.Parent or rigidConstraint.Attachment1 ~= leftGripAttachment or tick() - t1 > 0.45 then
+            break
+        end
+    end
+    if myHum then
+        for _, track in ipairs(myHum:GetPlayingAnimationTracks()) do
+            track:Stop()
+        end
+    end
+    return rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
 end
 
-local function BuildAttachAngle(cfg)
-    return CFrame.Angles(0, math.rad(cfg.FLAT_Y), 0)
-        * CFrame.Angles(math.rad(cfg.OFFSET_X), math.rad(cfg.OFFSET_Y), math.rad(cfg.OFFSET_Z))
-        * CFrame.Angles(0, 0, math.rad(cfg.ANGLE_Z))
-end
-
-local function AK_CheckForHome()
-    local plotItems = Workspace:FindFirstChild("PlotItems")
-    if not plotItems then return false end
-    local pip = plotItems:FindFirstChild("PlayersInPlots")
-    if not pip or not pip:FindFirstChild(LocalPlayer.Name) then return false end
-    local plots = Workspace:FindFirstChild("Plots")
-    if not plots then return false end
-    for _, v in pairs(plots:GetChildren()) do
-        local sign = v:FindFirstChild("PlotSign")
-        local owners = sign and sign:FindFirstChild("ThisPlotsOwners")
-        if owners then
-            for _, b in pairs(owners:GetChildren()) do
-                if b.Value == LocalPlayer.Name then
-                    local folder = plotItems:FindFirstChild(v.Name)
-                    if folder then return true, folder end
+function tbl12.EatAntiInput(plr)
+    local char = tbl12.Char(plr)
+    if char and char:FindFirstChild("Left Arm") then
+        local leftArm = char:FindFirstChild("Left Arm")
+        local _, _, myHum = tbl12.Char()
+        if leftArm and myHum and myHum.Health ~= 0 then
+            for _, part in pairs(leftArm:GetConnectedParts()) do
+                if part.Name == "HoldPart" and (not toysFolder or not part:IsDescendantOf(toysFolder)) then
+                    tbl12.BreakHoldable(part.Parent, 1, true)
                 end
             end
         end
     end
-    return false
+end
+
+function tbl12.DeleteSeatables(plr)
+    local _, myRoot, myHum = tbl12.Char()
+    local inv, inv2 = tbl12.GetInventory(plr)
+    if not (myHum and myHum.Health > 0 and myRoot and inv) then
+        return false
+    end
+    local function deleteSeat(model)
+        if model:IsA("Model") then
+            local primaryPart = model.PrimaryPart or tbl12.FindNicePart(model)
+            if not primaryPart or not primaryPart:IsA("BasePart") or primaryPart.AssemblyLinearVelocity.Magnitude > 100 then
+                return
+            end
+            local vehicleSeat = model:FindFirstChild("VehicleSeat")
+            if not vehicleSeat or vehicleSeat.Occupant then
+                return
+            end
+            tbl12.DestroyObject(model)
+        end
+    end
+    for _, model in ipairs(inv:GetChildren()) do
+        deleteSeat(model)
+    end
+    if inv2 then
+        for _, model in ipairs(inv2:GetChildren()) do
+            deleteSeat(model)
+        end
+    end
+end
+
+function tbl12.ProcessPlayer(plr, isLoop, isServer)
+    if not plr then return end
+    local methods = tbl7.TargetMethods
+    if not methods then return end
+    local _, root = tbl12.Char(plr)
+
+    local function run(name, func)
+        tbl12.RunPlayerMethod(name, func, plr, isLoop)
+    end
+
+    if methods["Remove Invisibility"] and root then
+        root.Massless = false
+    end
+
+    if methods["Resolve Desync"] then
+        run("Resolve Desync", tbl12.ResolveDesync)
+    end
+
+    if methods.Bring then
+        run("Bring", tbl12.BringPlayer)
+    end
+
+    local kick = methods.Kick
+    local useVoid = false
+    if kick then
+        if isServer and tbl9.KickServerMethod == "Void" then
+            useVoid = true
+        else
+            useVoid = not isServer and not isLoop
+        end
+    end
+
+    if useVoid then
+        run("Kick", tbl12.Void)
+        pcall(tbl12.NotifyKick, plr)
+        if tbl8.DeleteShurInNK then
+            task.spawn(tbl12.RemoveSticky, root)
+        end
+    end
+
+    if methods.Kill then
+        run("Kill", tbl12.Kill)
+    end
+
+    if methods.Void then
+        run("Void", tbl12.Void)
+    end
+
+    if methods["Remove Gucci"] then
+        run("Remove Gucci", tbl12.RemoveGucci)
+    end
+
+    if methods["Break Holdable"] then
+        run("Break Holdable", tbl12.EatAntiInput)
+    end
+
+    if methods["Delete Seatables"] then
+        run("Delete Seatables", tbl12.DeleteSeatables)
+    end
+end
+
+tbl7.MethodQueue = { Workers = {}, Generations = {}, LoopTokens = {}, Epoch = 0 }
+
+function tbl7.MethodQueue.Compact(worker)
+    local items = {}
+    local tail = 0
+    for i = worker.Head, worker.Tail do
+        local item = worker.Items[i]
+        if item then
+            tail = tail + 1
+            items[tail] = item
+        end
+    end
+    worker.Items = items
+    worker.Head = 1
+    worker.Tail = tail
+end
+
+function tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+    if not (name and func and plr) then return end
+    owner = owner or name
+    local worker = tbl7.MethodQueue.Workers[name]
+    if not worker then
+        worker = { Items = {}, Pending = {}, Head = 1, Tail = 0, Running = false }
+        tbl7.MethodQueue.Workers[name] = worker
+    end
+    local gen = tbl7.MethodQueue.Generations[owner] or 0
+    local pending = worker.Pending[plr]
+    if pending and pending.Owner == owner and pending.Epoch == tbl7.MethodQueue.Epoch and pending.Generation == gen then
+        return
+    end
+    local item = { Callback = func, Player = plr, Owner = owner, Epoch = tbl7.MethodQueue.Epoch, Generation = gen }
+    worker.Tail = worker.Tail + 1
+    worker.Items[worker.Tail] = item
+    worker.Pending[plr] = item
+    if worker.Running then return end
+    worker.Running = true
+    task.spawn(function()
+        while not flag11 do
+            local nextItem = worker.Items[worker.Head]
+            if nextItem then
+                worker.Items[worker.Head] = nil
+                worker.Head = worker.Head + 1
+                local valid = nextItem.Epoch == tbl7.MethodQueue.Epoch
+                if valid then
+                    valid = nextItem.Generation == (tbl7.MethodQueue.Generations[nextItem.Owner] or 0)
+                end
+                if valid and nextItem.Player.Parent then
+                    local ok, result = pcall(nextItem.Callback, nextItem.Player)
+                    if not ok then
+                        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+                    end
+                    task.wait()
+                end
+                if worker.Pending[nextItem.Player] == nextItem then
+                    worker.Pending[nextItem.Player] = nil
+                end
+                if worker.Head > 128 and worker.Head > worker.Tail / 2 then
+                    tbl7.MethodQueue.Compact(worker)
+                end
+            else
+                break
+            end
+        end
+        worker.Items = {}
+        worker.Pending = {}
+        worker.Head = 1
+        worker.Tail = 0
+        worker.Running = false
+    end)
+end
+
+function tbl7.MethodQueue.Cancel(name)
+    tbl7.MethodQueue.Generations[name] = (tbl7.MethodQueue.Generations[name] or 0) + 1
+end
+
+function tbl12.RunPlayerMethod(name, func, plr, queue, owner)
+    if not func then return end
+    if queue then
+        tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+        return
+    end
+    local ok, result = pcall(func, plr)
+    if not ok then
+        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+    end
+end
+function tbl12.ToggleMotor6D(char, enabled, alsoSockets)
+    if not char then return end
+    local humanoid = char:FindFirstChild("Humanoid")
+    local torso = char:FindFirstChild("Torso")
+    humanoid = humanoid and humanoid:FindFirstChild("Ragdolled")
+    if not torso or not humanoid then return end
+    if not humanoid.Value then
+        for _, m in ipairs(torso:GetChildren()) do
+            if m:IsA("Motor6D") then
+                m.Enabled = enabled
+            end
+        end
+    end
+    if alsoSockets and (enabled == false or humanoid.Value) then
+        for _, limbName in ipairs({ "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Head" }) do
+            local limb = char:FindFirstChild(limbName)
+            local socket = limb and limb:FindFirstChild("BallSocketConstraint")
+            if socket then
+                socket.Enabled = enabled
+            end
+        end
+    end
+end
+
+local nkLimbOffsets = {
+    Head = CFrame.new(0, 1.5, 0),
+    ["Left Arm"] = CFrame.new(-1.5, 0, 0),
+    ["Right Arm"] = CFrame.new(1.5, 0, 0),
+    ["Left Leg"] = CFrame.new(-0.5, -2, 0),
+    ["Right Leg"] = CFrame.new(0.5, -2, 0),
+    Torso = CFrame.new(),
+}
+
+function tbl12.RepositionLimbs(char, resetVel)
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local torso = char and char:FindFirstChild("Torso")
+    if not root or not torso then return end
+    local neck = torso:FindFirstChild("Neck")
+    if neck and neck.Enabled then return end
+    local look = root.CFrame.LookVector
+    local flat = Vector3.new(look.X, 0, look.Z)
+    if flat.Magnitude < 0.001 then return end
+    local cf = CFrame.lookAt(root.Position, root.Position + flat.Unit)
+    for limbName, offset in pairs(nkLimbOffsets) do
+        local limb = char:FindFirstChild(limbName)
+        if limb and limb:IsA("BasePart") then
+            local target = cf * offset
+            if limb.CFrame ~= target then
+                limb.CFrame = target
+            end
+            if resetVel then
+                tbl12.ResetVelocity(limb)
+            end
+        end
+    end
+end
+
+local destroyThread = nil
+local fallenPartsSaved = nil
+function tbl12.DestroyObject(model, part)
+    if not model or not model:IsA("Model") then return end
+    part = part or tbl12.FindNicePart(model)
+    if not part or part.Anchored or not tbl12.SNO(part) then return end
+    if fallenPartsSaved == nil then
+        local ok, v = pcall(function()
+            return Workspace.FallenPartsDestroyHeight
+        end)
+        fallenPartsSaved = (ok and type(v) == "number") and v or -500
+    end
+    pcall(function()
+        Workspace.FallenPartsDestroyHeight = fallenPartsSaved
+    end)
+    tbl12.PivotTo(model, CFrame.new(0, -11111, 0))
+    if destroyThread then
+        pcall(task.cancel, destroyThread)
+        destroyThread = nil
+    end
+    destroyThread = task.delay(math.max(0.08, math.min(0.25, LocalPlayer:GetNetworkPing() + 0.05)), function()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -10000
+        end)
+        task.wait()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -100
+        end)
+        destroyThread = nil
+    end)
+    task.delay(0.5, tbl12.RNO, part)
+    return true
+end
+
+local killDebounce = setmetatable({}, { __mode = "k" })
+function tbl12.Kill(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if hum and hum.Health ~= 0 and root and spawnLoc and tbl12.GetMagnitude(spawnLoc, root) < 15000 and not killDebounce[char] then
+        hum.BreakJointsOnDeath = false
+        hum:ChangeState(Enum.HumanoidStateType.Dead)
+        tbl12.DestroyObject(char, root)
+        killDebounce[char] = true
+        task.delay(1, function()
+            killDebounce[char] = nil
+        end)
+    end
+end
+
+function tbl12.ResolveDesync(plr)
+    local char, root, hum = tbl12.Char(plr)
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (char and root and hum and hum.Health ~= 0) then return end
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if not spawnLoc or tbl12.GetMagnitude(spawnLoc, root) >= 15000 then return end
+    if not tbl12.IsPartOwner(root) and not tbl12.SNO(root) then return false end
+    tbl12.ResetVelocity(root)
+    task.delay(0.35, tbl12.RNO, root)
+    return root.Parent ~= nil
+end
+
+function tbl12.BringPlayer(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local myChar, myRoot, myHum = tbl12.Char()
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (root and hum and hum.Health > 0 and myRoot and myHum and myHum.Health > 0) then return end
+    if not tbl12.IsNetworkOwner(root) and not tbl12.SNO(root) then return end
+    local targetCF = myRoot.CFrame * CFrame.new(0, 0, -5)
+    local parts = tbl12.QueryParts(char)
+    local cache = {}
+    for _ = 1, 3 do
+        if flag11 then break end
+        if root.Parent and char.Parent and hum.Health > 0 then
+            tbl12.PivotTo(char, targetCF * root.CFrame:Inverse() * char:GetPivot(), parts, cache)
+            for _, p in ipairs(parts) do
+                tbl12.ResetVelocity(p)
+            end
+            RunService.Heartbeat:Wait()
+        else
+            break
+        end
+    end
+    for _, p in ipairs(parts) do
+        if p.Parent then
+            tbl12.ResetVelocity(p)
+        end
+    end
+    if root.Parent then
+        tbl12.RNO(root)
+    end
+    return root.Parent ~= nil and hum.Health > 0
+end
+
+function tbl12.BreakHoldable(model, timeout, disableRigid)
+    local myChar, _, myHum = tbl12.Char()
+    local myArm = myChar and myChar:FindFirstChild("Left Arm")
+    local leftGripAttachment = myArm and myArm:FindFirstChild("LeftGripAttachment")
+    local holdPart = model and model:FindFirstChild("HoldPart")
+    local holdItemRemoteFunction = holdPart and holdPart:WaitForChild("HoldItemRemoteFunction", 0.45)
+    local dropItemRemoteFunction = holdItemRemoteFunction and holdPart:WaitForChild("DropItemRemoteFunction", 0.45)
+    local rigidConstraint = dropItemRemoteFunction and holdPart:WaitForChild("RigidConstraint", 0.45)
+    if not (myChar and myHum and leftGripAttachment and holdItemRemoteFunction and dropItemRemoteFunction and rigidConstraint) then
+        return false
+    end
+    if disableRigid then
+        rigidConstraint.Enabled = false
+    end
+    local t0 = tick()
+    while true do
+        local state = myChar.Parent and model.Parent and leftGripAttachment.Parent and rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+        if state then
+            state = tick() - t0 < (timeout or 0.6)
+        end
+        if state then
+            task.spawn(function()
+                pcall(holdItemRemoteFunction.InvokeServer, holdItemRemoteFunction, model, myChar)
+            end)
+            task.wait()
+        else
+            break
+        end
+    end
+    if rigidConstraint.Attachment1 ~= leftGripAttachment then
+        return false
+    end
+    task.spawn(function()
+        pcall(dropItemRemoteFunction.InvokeServer, dropItemRemoteFunction, model)
+    end)
+    dropItemRemoteFunction:Destroy()
+    local t1 = tick()
+    while true do
+        RunService.Heartbeat:Wait()
+        if not rigidConstraint.Parent or rigidConstraint.Attachment1 ~= leftGripAttachment or tick() - t1 > 0.45 then
+            break
+        end
+    end
+    if myHum then
+        for _, track in ipairs(myHum:GetPlayingAnimationTracks()) do
+            track:Stop()
+        end
+    end
+    return rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+end
+
+function tbl12.EatAntiInput(plr)
+    local char = tbl12.Char(plr)
+    if char and char:FindFirstChild("Left Arm") then
+        local leftArm = char:FindFirstChild("Left Arm")
+        local _, _, myHum = tbl12.Char()
+        if leftArm and myHum and myHum.Health ~= 0 then
+            for _, part in pairs(leftArm:GetConnectedParts()) do
+                if part.Name == "HoldPart" and (not toysFolder or not part:IsDescendantOf(toysFolder)) then
+                    tbl12.BreakHoldable(part.Parent, 1, true)
+                end
+            end
+        end
+    end
+end
+
+function tbl12.DeleteSeatables(plr)
+    local _, myRoot, myHum = tbl12.Char()
+    local inv, inv2 = tbl12.GetInventory(plr)
+    if not (myHum and myHum.Health > 0 and myRoot and inv) then
+        return false
+    end
+    local function deleteSeat(model)
+        if model:IsA("Model") then
+            local primaryPart = model.PrimaryPart or tbl12.FindNicePart(model)
+            if not primaryPart or not primaryPart:IsA("BasePart") or primaryPart.AssemblyLinearVelocity.Magnitude > 100 then
+                return
+            end
+            local vehicleSeat = model:FindFirstChild("VehicleSeat")
+            if not vehicleSeat or vehicleSeat.Occupant then
+                return
+            end
+            tbl12.DestroyObject(model)
+        end
+    end
+    for _, model in ipairs(inv:GetChildren()) do
+        deleteSeat(model)
+    end
+    if inv2 then
+        for _, model in ipairs(inv2:GetChildren()) do
+            deleteSeat(model)
+        end
+    end
+end
+
+function tbl12.ProcessPlayer(plr, isLoop, isServer)
+    if not plr then return end
+    local methods = tbl7.TargetMethods
+    if not methods then return end
+    local _, root = tbl12.Char(plr)
+
+    local function run(name, func)
+        tbl12.RunPlayerMethod(name, func, plr, isLoop)
+    end
+
+    if methods["Remove Invisibility"] and root then
+        root.Massless = false
+    end
+
+    if methods["Resolve Desync"] then
+        run("Resolve Desync", tbl12.ResolveDesync)
+    end
+
+    if methods.Bring then
+        run("Bring", tbl12.BringPlayer)
+    end
+
+    local kick = methods.Kick
+    local useVoid = false
+    if kick then
+        if isServer and tbl9.KickServerMethod == "Void" then
+            useVoid = true
+        else
+            useVoid = not isServer and not isLoop
+        end
+    end
+
+    if useVoid then
+        run("Kick", tbl12.Void)
+        pcall(tbl12.NotifyKick, plr)
+        if tbl8.DeleteShurInNK then
+            task.spawn(tbl12.RemoveSticky, root)
+        end
+    end
+
+    if methods.Kill then
+        run("Kill", tbl12.Kill)
+    end
+
+    if methods.Void then
+        run("Void", tbl12.Void)
+    end
+
+    if methods["Remove Gucci"] then
+        run("Remove Gucci", tbl12.RemoveGucci)
+    end
+
+    if methods["Break Holdable"] then
+        run("Break Holdable", tbl12.EatAntiInput)
+    end
+
+    if methods["Delete Seatables"] then
+        run("Delete Seatables", tbl12.DeleteSeatables)
+    end
+end
+
+tbl7.MethodQueue = { Workers = {}, Generations = {}, LoopTokens = {}, Epoch = 0 }
+
+function tbl7.MethodQueue.Compact(worker)
+    local items = {}
+    local tail = 0
+    for i = worker.Head, worker.Tail do
+        local item = worker.Items[i]
+        if item then
+            tail = tail + 1
+            items[tail] = item
+        end
+    end
+    worker.Items = items
+    worker.Head = 1
+    worker.Tail = tail
+end
+
+function tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+    if not (name and func and plr) then return end
+    owner = owner or name
+    local worker = tbl7.MethodQueue.Workers[name]
+    if not worker then
+        worker = { Items = {}, Pending = {}, Head = 1, Tail = 0, Running = false }
+        tbl7.MethodQueue.Workers[name] = worker
+    end
+    local gen = tbl7.MethodQueue.Generations[owner] or 0
+    local pending = worker.Pending[plr]
+    if pending and pending.Owner == owner and pending.Epoch == tbl7.MethodQueue.Epoch and pending.Generation == gen then
+        return
+    end
+    local item = { Callback = func, Player = plr, Owner = owner, Epoch = tbl7.MethodQueue.Epoch, Generation = gen }
+    worker.Tail = worker.Tail + 1
+    worker.Items[worker.Tail] = item
+    worker.Pending[plr] = item
+    if worker.Running then return end
+    worker.Running = true
+    task.spawn(function()
+        while not flag11 do
+            local nextItem = worker.Items[worker.Head]
+            if nextItem then
+                worker.Items[worker.Head] = nil
+                worker.Head = worker.Head + 1
+                local valid = nextItem.Epoch == tbl7.MethodQueue.Epoch
+                if valid then
+                    valid = nextItem.Generation == (tbl7.MethodQueue.Generations[nextItem.Owner] or 0)
+                end
+                if valid and nextItem.Player.Parent then
+                    local ok, result = pcall(nextItem.Callback, nextItem.Player)
+                    if not ok then
+                        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+                    end
+                    task.wait()
+                end
+                if worker.Pending[nextItem.Player] == nextItem then
+                    worker.Pending[nextItem.Player] = nil
+                end
+                if worker.Head > 128 and worker.Head > worker.Tail / 2 then
+                    tbl7.MethodQueue.Compact(worker)
+                end
+            else
+                break
+            end
+        end
+        worker.Items = {}
+        worker.Pending = {}
+        worker.Head = 1
+        worker.Tail = 0
+        worker.Running = false
+    end)
+end
+
+function tbl7.MethodQueue.Cancel(name)
+    tbl7.MethodQueue.Generations[name] = (tbl7.MethodQueue.Generations[name] or 0) + 1
+end
+
+function tbl12.RunPlayerMethod(name, func, plr, queue, owner)
+    if not func then return end
+    if queue then
+        tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+        return
+    end
+    local ok, result = pcall(func, plr)
+    if not ok then
+        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+    end
+end
+function tbl12.ToggleMotor6D(char, enabled, alsoSockets)
+    if not char then return end
+    local humanoid = char:FindFirstChild("Humanoid")
+    local torso = char:FindFirstChild("Torso")
+    humanoid = humanoid and humanoid:FindFirstChild("Ragdolled")
+    if not torso or not humanoid then return end
+    if not humanoid.Value then
+        for _, m in ipairs(torso:GetChildren()) do
+            if m:IsA("Motor6D") then
+                m.Enabled = enabled
+            end
+        end
+    end
+    if alsoSockets and (enabled == false or humanoid.Value) then
+        for _, limbName in ipairs({ "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Head" }) do
+            local limb = char:FindFirstChild(limbName)
+            local socket = limb and limb:FindFirstChild("BallSocketConstraint")
+            if socket then
+                socket.Enabled = enabled
+            end
+        end
+    end
+end
+
+local nkLimbOffsets = {
+    Head = CFrame.new(0, 1.5, 0),
+    ["Left Arm"] = CFrame.new(-1.5, 0, 0),
+    ["Right Arm"] = CFrame.new(1.5, 0, 0),
+    ["Left Leg"] = CFrame.new(-0.5, -2, 0),
+    ["Right Leg"] = CFrame.new(0.5, -2, 0),
+    Torso = CFrame.new(),
+}
+
+function tbl12.RepositionLimbs(char, resetVel)
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local torso = char and char:FindFirstChild("Torso")
+    if not root or not torso then return end
+    local neck = torso:FindFirstChild("Neck")
+    if neck and neck.Enabled then return end
+    local look = root.CFrame.LookVector
+    local flat = Vector3.new(look.X, 0, look.Z)
+    if flat.Magnitude < 0.001 then return end
+    local cf = CFrame.lookAt(root.Position, root.Position + flat.Unit)
+    for limbName, offset in pairs(nkLimbOffsets) do
+        local limb = char:FindFirstChild(limbName)
+        if limb and limb:IsA("BasePart") then
+            local target = cf * offset
+            if limb.CFrame ~= target then
+                limb.CFrame = target
+            end
+            if resetVel then
+                tbl12.ResetVelocity(limb)
+            end
+        end
+    end
+end
+
+local destroyThread = nil
+local fallenPartsSaved = nil
+function tbl12.DestroyObject(model, part)
+    if not model or not model:IsA("Model") then return end
+    part = part or tbl12.FindNicePart(model)
+    if not part or part.Anchored or not tbl12.SNO(part) then return end
+    if fallenPartsSaved == nil then
+        local ok, v = pcall(function()
+            return Workspace.FallenPartsDestroyHeight
+        end)
+        fallenPartsSaved = (ok and type(v) == "number") and v or -500
+    end
+    pcall(function()
+        Workspace.FallenPartsDestroyHeight = fallenPartsSaved
+    end)
+    tbl12.PivotTo(model, CFrame.new(0, -11111, 0))
+    if destroyThread then
+        pcall(task.cancel, destroyThread)
+        destroyThread = nil
+    end
+    destroyThread = task.delay(math.max(0.08, math.min(0.25, LocalPlayer:GetNetworkPing() + 0.05)), function()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -10000
+        end)
+        task.wait()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -100
+        end)
+        destroyThread = nil
+    end)
+    task.delay(0.5, tbl12.RNO, part)
+    return true
+end
+
+local killDebounce = setmetatable({}, { __mode = "k" })
+function tbl12.Kill(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if hum and hum.Health ~= 0 and root and spawnLoc and tbl12.GetMagnitude(spawnLoc, root) < 15000 and not killDebounce[char] then
+        hum.BreakJointsOnDeath = false
+        hum:ChangeState(Enum.HumanoidStateType.Dead)
+        tbl12.DestroyObject(char, root)
+        killDebounce[char] = true
+        task.delay(1, function()
+            killDebounce[char] = nil
+        end)
+    end
+end
+
+function tbl12.ResolveDesync(plr)
+    local char, root, hum = tbl12.Char(plr)
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (char and root and hum and hum.Health ~= 0) then return end
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if not spawnLoc or tbl12.GetMagnitude(spawnLoc, root) >= 15000 then return end
+    if not tbl12.IsPartOwner(root) and not tbl12.SNO(root) then return false end
+    tbl12.ResetVelocity(root)
+    task.delay(0.35, tbl12.RNO, root)
+    return root.Parent ~= nil
+end
+
+function tbl12.BringPlayer(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local myChar, myRoot, myHum = tbl12.Char()
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (root and hum and hum.Health > 0 and myRoot and myHum and myHum.Health > 0) then return end
+    if not tbl12.IsNetworkOwner(root) and not tbl12.SNO(root) then return end
+    local targetCF = myRoot.CFrame * CFrame.new(0, 0, -5)
+    local parts = tbl12.QueryParts(char)
+    local cache = {}
+    for _ = 1, 3 do
+        if flag11 then break end
+        if root.Parent and char.Parent and hum.Health > 0 then
+            tbl12.PivotTo(char, targetCF * root.CFrame:Inverse() * char:GetPivot(), parts, cache)
+            for _, p in ipairs(parts) do
+                tbl12.ResetVelocity(p)
+            end
+            RunService.Heartbeat:Wait()
+        else
+            break
+        end
+    end
+    for _, p in ipairs(parts) do
+        if p.Parent then
+            tbl12.ResetVelocity(p)
+        end
+    end
+    if root.Parent then
+        tbl12.RNO(root)
+    end
+    return root.Parent ~= nil and hum.Health > 0
+end
+
+function tbl12.BreakHoldable(model, timeout, disableRigid)
+    local myChar, _, myHum = tbl12.Char()
+    local myArm = myChar and myChar:FindFirstChild("Left Arm")
+    local leftGripAttachment = myArm and myArm:FindFirstChild("LeftGripAttachment")
+    local holdPart = model and model:FindFirstChild("HoldPart")
+    local holdItemRemoteFunction = holdPart and holdPart:WaitForChild("HoldItemRemoteFunction", 0.45)
+    local dropItemRemoteFunction = holdItemRemoteFunction and holdPart:WaitForChild("DropItemRemoteFunction", 0.45)
+    local rigidConstraint = dropItemRemoteFunction and holdPart:WaitForChild("RigidConstraint", 0.45)
+    if not (myChar and myHum and leftGripAttachment and holdItemRemoteFunction and dropItemRemoteFunction and rigidConstraint) then
+        return false
+    end
+    if disableRigid then
+        rigidConstraint.Enabled = false
+    end
+    local t0 = tick()
+    while true do
+        local state = myChar.Parent and model.Parent and leftGripAttachment.Parent and rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+        if state then
+            state = tick() - t0 < (timeout or 0.6)
+        end
+        if state then
+            task.spawn(function()
+                pcall(holdItemRemoteFunction.InvokeServer, holdItemRemoteFunction, model, myChar)
+            end)
+            task.wait()
+        else
+            break
+        end
+    end
+    if rigidConstraint.Attachment1 ~= leftGripAttachment then
+        return false
+    end
+    task.spawn(function()
+        pcall(dropItemRemoteFunction.InvokeServer, dropItemRemoteFunction, model)
+    end)
+    dropItemRemoteFunction:Destroy()
+    local t1 = tick()
+    while true do
+        RunService.Heartbeat:Wait()
+        if not rigidConstraint.Parent or rigidConstraint.Attachment1 ~= leftGripAttachment or tick() - t1 > 0.45 then
+            break
+        end
+    end
+    if myHum then
+        for _, track in ipairs(myHum:GetPlayingAnimationTracks()) do
+            track:Stop()
+        end
+    end
+    return rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+end
+
+function tbl12.EatAntiInput(plr)
+    local char = tbl12.Char(plr)
+    if char and char:FindFirstChild("Left Arm") then
+        local leftArm = char:FindFirstChild("Left Arm")
+        local _, _, myHum = tbl12.Char()
+        if leftArm and myHum and myHum.Health ~= 0 then
+            for _, part in pairs(leftArm:GetConnectedParts()) do
+                if part.Name == "HoldPart" and (not toysFolder or not part:IsDescendantOf(toysFolder)) then
+                    tbl12.BreakHoldable(part.Parent, 1, true)
+                end
+            end
+        end
+    end
+end
+
+function tbl12.DeleteSeatables(plr)
+    local _, myRoot, myHum = tbl12.Char()
+    local inv, inv2 = tbl12.GetInventory(plr)
+    if not (myHum and myHum.Health > 0 and myRoot and inv) then
+        return false
+    end
+    local function deleteSeat(model)
+        if model:IsA("Model") then
+            local primaryPart = model.PrimaryPart or tbl12.FindNicePart(model)
+            if not primaryPart or not primaryPart:IsA("BasePart") or primaryPart.AssemblyLinearVelocity.Magnitude > 100 then
+                return
+            end
+            local vehicleSeat = model:FindFirstChild("VehicleSeat")
+            if not vehicleSeat or vehicleSeat.Occupant then
+                return
+            end
+            tbl12.DestroyObject(model)
+        end
+    end
+    for _, model in ipairs(inv:GetChildren()) do
+        deleteSeat(model)
+    end
+    if inv2 then
+        for _, model in ipairs(inv2:GetChildren()) do
+            deleteSeat(model)
+        end
+    end
+end
+
+function tbl12.ProcessPlayer(plr, isLoop, isServer)
+    if not plr then return end
+    local methods = tbl7.TargetMethods
+    if not methods then return end
+    local _, root = tbl12.Char(plr)
+
+    local function run(name, func)
+        tbl12.RunPlayerMethod(name, func, plr, isLoop)
+    end
+
+    if methods["Remove Invisibility"] and root then
+        root.Massless = false
+    end
+
+    if methods["Resolve Desync"] then
+        run("Resolve Desync", tbl12.ResolveDesync)
+    end
+
+    if methods.Bring then
+        run("Bring", tbl12.BringPlayer)
+    end
+
+    local kick = methods.Kick
+    local useVoid = false
+    if kick then
+        if isServer and tbl9.KickServerMethod == "Void" then
+            useVoid = true
+        else
+            useVoid = not isServer and not isLoop
+        end
+    end
+
+    if useVoid then
+        run("Kick", tbl12.Void)
+        pcall(tbl12.NotifyKick, plr)
+        if tbl8.DeleteShurInNK then
+            task.spawn(tbl12.RemoveSticky, root)
+        end
+    end
+
+    if methods.Kill then
+        run("Kill", tbl12.Kill)
+    end
+
+    if methods.Void then
+        run("Void", tbl12.Void)
+    end
+
+    if methods["Remove Gucci"] then
+        run("Remove Gucci", tbl12.RemoveGucci)
+    end
+
+    if methods["Break Holdable"] then
+        run("Break Holdable", tbl12.EatAntiInput)
+    end
+
+    if methods["Delete Seatables"] then
+        run("Delete Seatables", tbl12.DeleteSeatables)
+    end
+end
+
+tbl7.MethodQueue = { Workers = {}, Generations = {}, LoopTokens = {}, Epoch = 0 }
+
+function tbl7.MethodQueue.Compact(worker)
+    local items = {}
+    local tail = 0
+    for i = worker.Head, worker.Tail do
+        local item = worker.Items[i]
+        if item then
+            tail = tail + 1
+            items[tail] = item
+        end
+    end
+    worker.Items = items
+    worker.Head = 1
+    worker.Tail = tail
+end
+
+function tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+    if not (name and func and plr) then return end
+    owner = owner or name
+    local worker = tbl7.MethodQueue.Workers[name]
+    if not worker then
+        worker = { Items = {}, Pending = {}, Head = 1, Tail = 0, Running = false }
+        tbl7.MethodQueue.Workers[name] = worker
+    end
+    local gen = tbl7.MethodQueue.Generations[owner] or 0
+    local pending = worker.Pending[plr]
+    if pending and pending.Owner == owner and pending.Epoch == tbl7.MethodQueue.Epoch and pending.Generation == gen then
+        return
+    end
+    local item = { Callback = func, Player = plr, Owner = owner, Epoch = tbl7.MethodQueue.Epoch, Generation = gen }
+    worker.Tail = worker.Tail + 1
+    worker.Items[worker.Tail] = item
+    worker.Pending[plr] = item
+    if worker.Running then return end
+    worker.Running = true
+    task.spawn(function()
+        while not flag11 do
+            local nextItem = worker.Items[worker.Head]
+            if nextItem then
+                worker.Items[worker.Head] = nil
+                worker.Head = worker.Head + 1
+                local valid = nextItem.Epoch == tbl7.MethodQueue.Epoch
+                if valid then
+                    valid = nextItem.Generation == (tbl7.MethodQueue.Generations[nextItem.Owner] or 0)
+                end
+                if valid and nextItem.Player.Parent then
+                    local ok, result = pcall(nextItem.Callback, nextItem.Player)
+                    if not ok then
+                        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+                    end
+                    task.wait()
+                end
+                if worker.Pending[nextItem.Player] == nextItem then
+                    worker.Pending[nextItem.Player] = nil
+                end
+                if worker.Head > 128 and worker.Head > worker.Tail / 2 then
+                    tbl7.MethodQueue.Compact(worker)
+                end
+            else
+                break
+            end
+        end
+        worker.Items = {}
+        worker.Pending = {}
+        worker.Head = 1
+        worker.Tail = 0
+        worker.Running = false
+    end)
+end
+
+function tbl7.MethodQueue.Cancel(name)
+    tbl7.MethodQueue.Generations[name] = (tbl7.MethodQueue.Generations[name] or 0) + 1
+end
+
+function tbl12.RunPlayerMethod(name, func, plr, queue, owner)
+    if not func then return end
+    if queue then
+        tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+        return
+    end
+    local ok, result = pcall(func, plr)
+    if not ok then
+        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+    end
+end
+function tbl12.ToggleMotor6D(char, enabled, alsoSockets)
+    if not char then return end
+    local humanoid = char:FindFirstChild("Humanoid")
+    local torso = char:FindFirstChild("Torso")
+    humanoid = humanoid and humanoid:FindFirstChild("Ragdolled")
+    if not torso or not humanoid then return end
+    if not humanoid.Value then
+        for _, m in ipairs(torso:GetChildren()) do
+            if m:IsA("Motor6D") then
+                m.Enabled = enabled
+            end
+        end
+    end
+    if alsoSockets and (enabled == false or humanoid.Value) then
+        for _, limbName in ipairs({ "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Head" }) do
+            local limb = char:FindFirstChild(limbName)
+            local socket = limb and limb:FindFirstChild("BallSocketConstraint")
+            if socket then
+                socket.Enabled = enabled
+            end
+        end
+    end
+end
+
+local nkLimbOffsets = {
+    Head = CFrame.new(0, 1.5, 0),
+    ["Left Arm"] = CFrame.new(-1.5, 0, 0),
+    ["Right Arm"] = CFrame.new(1.5, 0, 0),
+    ["Left Leg"] = CFrame.new(-0.5, -2, 0),
+    ["Right Leg"] = CFrame.new(0.5, -2, 0),
+    Torso = CFrame.new(),
+}
+
+function tbl12.RepositionLimbs(char, resetVel)
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local torso = char and char:FindFirstChild("Torso")
+    if not root or not torso then return end
+    local neck = torso:FindFirstChild("Neck")
+    if neck and neck.Enabled then return end
+    local look = root.CFrame.LookVector
+    local flat = Vector3.new(look.X, 0, look.Z)
+    if flat.Magnitude < 0.001 then return end
+    local cf = CFrame.lookAt(root.Position, root.Position + flat.Unit)
+    for limbName, offset in pairs(nkLimbOffsets) do
+        local limb = char:FindFirstChild(limbName)
+        if limb and limb:IsA("BasePart") then
+            local target = cf * offset
+            if limb.CFrame ~= target then
+                limb.CFrame = target
+            end
+            if resetVel then
+                tbl12.ResetVelocity(limb)
+            end
+        end
+    end
+end
+
+local destroyThread = nil
+local fallenPartsSaved = nil
+function tbl12.DestroyObject(model, part)
+    if not model or not model:IsA("Model") then return end
+    part = part or tbl12.FindNicePart(model)
+    if not part or part.Anchored or not tbl12.SNO(part) then return end
+    if fallenPartsSaved == nil then
+        local ok, v = pcall(function()
+            return Workspace.FallenPartsDestroyHeight
+        end)
+        fallenPartsSaved = (ok and type(v) == "number") and v or -500
+    end
+    pcall(function()
+        Workspace.FallenPartsDestroyHeight = fallenPartsSaved
+    end)
+    tbl12.PivotTo(model, CFrame.new(0, -11111, 0))
+    if destroyThread then
+        pcall(task.cancel, destroyThread)
+        destroyThread = nil
+    end
+    destroyThread = task.delay(math.max(0.08, math.min(0.25, LocalPlayer:GetNetworkPing() + 0.05)), function()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -10000
+        end)
+        task.wait()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -100
+        end)
+        destroyThread = nil
+    end)
+    task.delay(0.5, tbl12.RNO, part)
+    return true
+end
+
+local killDebounce = setmetatable({}, { __mode = "k" })
+function tbl12.Kill(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if hum and hum.Health ~= 0 and root and spawnLoc and tbl12.GetMagnitude(spawnLoc, root) < 15000 and not killDebounce[char] then
+        hum.BreakJointsOnDeath = false
+        hum:ChangeState(Enum.HumanoidStateType.Dead)
+        tbl12.DestroyObject(char, root)
+        killDebounce[char] = true
+        task.delay(1, function()
+            killDebounce[char] = nil
+        end)
+    end
+end
+
+function tbl12.ResolveDesync(plr)
+    local char, root, hum = tbl12.Char(plr)
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (char and root and hum and hum.Health ~= 0) then return end
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if not spawnLoc or tbl12.GetMagnitude(spawnLoc, root) >= 15000 then return end
+    if not tbl12.IsPartOwner(root) and not tbl12.SNO(root) then return false end
+    tbl12.ResetVelocity(root)
+    task.delay(0.35, tbl12.RNO, root)
+    return root.Parent ~= nil
+end
+
+function tbl12.BringPlayer(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local myChar, myRoot, myHum = tbl12.Char()
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (root and hum and hum.Health > 0 and myRoot and myHum and myHum.Health > 0) then return end
+    if not tbl12.IsNetworkOwner(root) and not tbl12.SNO(root) then return end
+    local targetCF = myRoot.CFrame * CFrame.new(0, 0, -5)
+    local parts = tbl12.QueryParts(char)
+    local cache = {}
+    for _ = 1, 3 do
+        if flag11 then break end
+        if root.Parent and char.Parent and hum.Health > 0 then
+            tbl12.PivotTo(char, targetCF * root.CFrame:Inverse() * char:GetPivot(), parts, cache)
+            for _, p in ipairs(parts) do
+                tbl12.ResetVelocity(p)
+            end
+            RunService.Heartbeat:Wait()
+        else
+            break
+        end
+    end
+    for _, p in ipairs(parts) do
+        if p.Parent then
+            tbl12.ResetVelocity(p)
+        end
+    end
+    if root.Parent then
+        tbl12.RNO(root)
+    end
+    return root.Parent ~= nil and hum.Health > 0
+end
+
+function tbl12.BreakHoldable(model, timeout, disableRigid)
+    local myChar, _, myHum = tbl12.Char()
+    local myArm = myChar and myChar:FindFirstChild("Left Arm")
+    local leftGripAttachment = myArm and myArm:FindFirstChild("LeftGripAttachment")
+    local holdPart = model and model:FindFirstChild("HoldPart")
+    local holdItemRemoteFunction = holdPart and holdPart:WaitForChild("HoldItemRemoteFunction", 0.45)
+    local dropItemRemoteFunction = holdItemRemoteFunction and holdPart:WaitForChild("DropItemRemoteFunction", 0.45)
+    local rigidConstraint = dropItemRemoteFunction and holdPart:WaitForChild("RigidConstraint", 0.45)
+    if not (myChar and myHum and leftGripAttachment and holdItemRemoteFunction and dropItemRemoteFunction and rigidConstraint) then
+        return false
+    end
+    if disableRigid then
+        rigidConstraint.Enabled = false
+    end
+    local t0 = tick()
+    while true do
+        local state = myChar.Parent and model.Parent and leftGripAttachment.Parent and rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+        if state then
+            state = tick() - t0 < (timeout or 0.6)
+        end
+        if state then
+            task.spawn(function()
+                pcall(holdItemRemoteFunction.InvokeServer, holdItemRemoteFunction, model, myChar)
+            end)
+            task.wait()
+        else
+            break
+        end
+    end
+    if rigidConstraint.Attachment1 ~= leftGripAttachment then
+        return false
+    end
+    task.spawn(function()
+        pcall(dropItemRemoteFunction.InvokeServer, dropItemRemoteFunction, model)
+    end)
+    dropItemRemoteFunction:Destroy()
+    local t1 = tick()
+    while true do
+        RunService.Heartbeat:Wait()
+        if not rigidConstraint.Parent or rigidConstraint.Attachment1 ~= leftGripAttachment or tick() - t1 > 0.45 then
+            break
+        end
+    end
+    if myHum then
+        for _, track in ipairs(myHum:GetPlayingAnimationTracks()) do
+            track:Stop()
+        end
+    end
+    return rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+end
+
+function tbl12.EatAntiInput(plr)
+    local char = tbl12.Char(plr)
+    if char and char:FindFirstChild("Left Arm") then
+        local leftArm = char:FindFirstChild("Left Arm")
+        local _, _, myHum = tbl12.Char()
+        if leftArm and myHum and myHum.Health ~= 0 then
+            for _, part in pairs(leftArm:GetConnectedParts()) do
+                if part.Name == "HoldPart" and (not toysFolder or not part:IsDescendantOf(toysFolder)) then
+                    tbl12.BreakHoldable(part.Parent, 1, true)
+                end
+            end
+        end
+    end
+end
+
+function tbl12.DeleteSeatables(plr)
+    local _, myRoot, myHum = tbl12.Char()
+    local inv, inv2 = tbl12.GetInventory(plr)
+    if not (myHum and myHum.Health > 0 and myRoot and inv) then
+        return false
+    end
+    local function deleteSeat(model)
+        if model:IsA("Model") then
+            local primaryPart = model.PrimaryPart or tbl12.FindNicePart(model)
+            if not primaryPart or not primaryPart:IsA("BasePart") or primaryPart.AssemblyLinearVelocity.Magnitude > 100 then
+                return
+            end
+            local vehicleSeat = model:FindFirstChild("VehicleSeat")
+            if not vehicleSeat or vehicleSeat.Occupant then
+                return
+            end
+            tbl12.DestroyObject(model)
+        end
+    end
+    for _, model in ipairs(inv:GetChildren()) do
+        deleteSeat(model)
+    end
+    if inv2 then
+        for _, model in ipairs(inv2:GetChildren()) do
+            deleteSeat(model)
+        end
+    end
+end
+
+function tbl12.ProcessPlayer(plr, isLoop, isServer)
+    if not plr then return end
+    local methods = tbl7.TargetMethods
+    if not methods then return end
+    local _, root = tbl12.Char(plr)
+
+    local function run(name, func)
+        tbl12.RunPlayerMethod(name, func, plr, isLoop)
+    end
+
+    if methods["Remove Invisibility"] and root then
+        root.Massless = false
+    end
+
+    if methods["Resolve Desync"] then
+        run("Resolve Desync", tbl12.ResolveDesync)
+    end
+
+    if methods.Bring then
+        run("Bring", tbl12.BringPlayer)
+    end
+
+    local kick = methods.Kick
+    local useVoid = false
+    if kick then
+        if isServer and tbl9.KickServerMethod == "Void" then
+            useVoid = true
+        else
+            useVoid = not isServer and not isLoop
+        end
+    end
+
+    if useVoid then
+        run("Kick", tbl12.Void)
+        pcall(tbl12.NotifyKick, plr)
+        if tbl8.DeleteShurInNK then
+            task.spawn(tbl12.RemoveSticky, root)
+        end
+    end
+
+    if methods.Kill then
+        run("Kill", tbl12.Kill)
+    end
+
+    if methods.Void then
+        run("Void", tbl12.Void)
+    end
+
+    if methods["Remove Gucci"] then
+        run("Remove Gucci", tbl12.RemoveGucci)
+    end
+
+    if methods["Break Holdable"] then
+        run("Break Holdable", tbl12.EatAntiInput)
+    end
+
+    if methods["Delete Seatables"] then
+        run("Delete Seatables", tbl12.DeleteSeatables)
+    end
+end
+
+tbl7.MethodQueue = { Workers = {}, Generations = {}, LoopTokens = {}, Epoch = 0 }
+
+function tbl7.MethodQueue.Compact(worker)
+    local items = {}
+    local tail = 0
+    for i = worker.Head, worker.Tail do
+        local item = worker.Items[i]
+        if item then
+            tail = tail + 1
+            items[tail] = item
+        end
+    end
+    worker.Items = items
+    worker.Head = 1
+    worker.Tail = tail
+end
+
+function tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+    if not (name and func and plr) then return end
+    owner = owner or name
+    local worker = tbl7.MethodQueue.Workers[name]
+    if not worker then
+        worker = { Items = {}, Pending = {}, Head = 1, Tail = 0, Running = false }
+        tbl7.MethodQueue.Workers[name] = worker
+    end
+    local gen = tbl7.MethodQueue.Generations[owner] or 0
+    local pending = worker.Pending[plr]
+    if pending and pending.Owner == owner and pending.Epoch == tbl7.MethodQueue.Epoch and pending.Generation == gen then
+        return
+    end
+    local item = { Callback = func, Player = plr, Owner = owner, Epoch = tbl7.MethodQueue.Epoch, Generation = gen }
+    worker.Tail = worker.Tail + 1
+    worker.Items[worker.Tail] = item
+    worker.Pending[plr] = item
+    if worker.Running then return end
+    worker.Running = true
+    task.spawn(function()
+        while not flag11 do
+            local nextItem = worker.Items[worker.Head]
+            if nextItem then
+                worker.Items[worker.Head] = nil
+                worker.Head = worker.Head + 1
+                local valid = nextItem.Epoch == tbl7.MethodQueue.Epoch
+                if valid then
+                    valid = nextItem.Generation == (tbl7.MethodQueue.Generations[nextItem.Owner] or 0)
+                end
+                if valid and nextItem.Player.Parent then
+                    local ok, result = pcall(nextItem.Callback, nextItem.Player)
+                    if not ok then
+                        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+                    end
+                    task.wait()
+                end
+                if worker.Pending[nextItem.Player] == nextItem then
+                    worker.Pending[nextItem.Player] = nil
+                end
+                if worker.Head > 128 and worker.Head > worker.Tail / 2 then
+                    tbl7.MethodQueue.Compact(worker)
+                end
+            else
+                break
+            end
+        end
+        worker.Items = {}
+        worker.Pending = {}
+        worker.Head = 1
+        worker.Tail = 0
+        worker.Running = false
+    end)
+end
+
+function tbl7.MethodQueue.Cancel(name)
+    tbl7.MethodQueue.Generations[name] = (tbl7.MethodQueue.Generations[name] or 0) + 1
+end
+
+function tbl12.RunPlayerMethod(name, func, plr, queue, owner)
+    if not func then return end
+    if queue then
+        tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+        return
+    end
+    local ok, result = pcall(func, plr)
+    if not ok then
+        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+    end
+end
+function tbl12.ToggleMotor6D(char, enabled, alsoSockets)
+    if not char then return end
+    local humanoid = char:FindFirstChild("Humanoid")
+    local torso = char:FindFirstChild("Torso")
+    humanoid = humanoid and humanoid:FindFirstChild("Ragdolled")
+    if not torso or not humanoid then return end
+    if not humanoid.Value then
+        for _, m in ipairs(torso:GetChildren()) do
+            if m:IsA("Motor6D") then
+                m.Enabled = enabled
+            end
+        end
+    end
+    if alsoSockets and (enabled == false or humanoid.Value) then
+        for _, limbName in ipairs({ "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Head" }) do
+            local limb = char:FindFirstChild(limbName)
+            local socket = limb and limb:FindFirstChild("BallSocketConstraint")
+            if socket then
+                socket.Enabled = enabled
+            end
+        end
+    end
+end
+
+local nkLimbOffsets = {
+    Head = CFrame.new(0, 1.5, 0),
+    ["Left Arm"] = CFrame.new(-1.5, 0, 0),
+    ["Right Arm"] = CFrame.new(1.5, 0, 0),
+    ["Left Leg"] = CFrame.new(-0.5, -2, 0),
+    ["Right Leg"] = CFrame.new(0.5, -2, 0),
+    Torso = CFrame.new(),
+}
+
+function tbl12.RepositionLimbs(char, resetVel)
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local torso = char and char:FindFirstChild("Torso")
+    if not root or not torso then return end
+    local neck = torso:FindFirstChild("Neck")
+    if neck and neck.Enabled then return end
+    local look = root.CFrame.LookVector
+    local flat = Vector3.new(look.X, 0, look.Z)
+    if flat.Magnitude < 0.001 then return end
+    local cf = CFrame.lookAt(root.Position, root.Position + flat.Unit)
+    for limbName, offset in pairs(nkLimbOffsets) do
+        local limb = char:FindFirstChild(limbName)
+        if limb and limb:IsA("BasePart") then
+            local target = cf * offset
+            if limb.CFrame ~= target then
+                limb.CFrame = target
+            end
+            if resetVel then
+                tbl12.ResetVelocity(limb)
+            end
+        end
+    end
+end
+
+local destroyThread = nil
+local fallenPartsSaved = nil
+function tbl12.DestroyObject(model, part)
+    if not model or not model:IsA("Model") then return end
+    part = part or tbl12.FindNicePart(model)
+    if not part or part.Anchored or not tbl12.SNO(part) then return end
+    if fallenPartsSaved == nil then
+        local ok, v = pcall(function()
+            return Workspace.FallenPartsDestroyHeight
+        end)
+        fallenPartsSaved = (ok and type(v) == "number") and v or -500
+    end
+    pcall(function()
+        Workspace.FallenPartsDestroyHeight = fallenPartsSaved
+    end)
+    tbl12.PivotTo(model, CFrame.new(0, -11111, 0))
+    if destroyThread then
+        pcall(task.cancel, destroyThread)
+        destroyThread = nil
+    end
+    destroyThread = task.delay(math.max(0.08, math.min(0.25, LocalPlayer:GetNetworkPing() + 0.05)), function()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -10000
+        end)
+        task.wait()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -100
+        end)
+        destroyThread = nil
+    end)
+    task.delay(0.5, tbl12.RNO, part)
+    return true
+end
+
+local killDebounce = setmetatable({}, { __mode = "k" })
+function tbl12.Kill(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if hum and hum.Health ~= 0 and root and spawnLoc and tbl12.GetMagnitude(spawnLoc, root) < 15000 and not killDebounce[char] then
+        hum.BreakJointsOnDeath = false
+        hum:ChangeState(Enum.HumanoidStateType.Dead)
+        tbl12.DestroyObject(char, root)
+        killDebounce[char] = true
+        task.delay(1, function()
+            killDebounce[char] = nil
+        end)
+    end
+end
+
+function tbl12.ResolveDesync(plr)
+    local char, root, hum = tbl12.Char(plr)
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (char and root and hum and hum.Health ~= 0) then return end
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if not spawnLoc or tbl12.GetMagnitude(spawnLoc, root) >= 15000 then return end
+    if not tbl12.IsPartOwner(root) and not tbl12.SNO(root) then return false end
+    tbl12.ResetVelocity(root)
+    task.delay(0.35, tbl12.RNO, root)
+    return root.Parent ~= nil
+end
+
+function tbl12.BringPlayer(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local myChar, myRoot, myHum = tbl12.Char()
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (root and hum and hum.Health > 0 and myRoot and myHum and myHum.Health > 0) then return end
+    if not tbl12.IsNetworkOwner(root) and not tbl12.SNO(root) then return end
+    local targetCF = myRoot.CFrame * CFrame.new(0, 0, -5)
+    local parts = tbl12.QueryParts(char)
+    local cache = {}
+    for _ = 1, 3 do
+        if flag11 then break end
+        if root.Parent and char.Parent and hum.Health > 0 then
+            tbl12.PivotTo(char, targetCF * root.CFrame:Inverse() * char:GetPivot(), parts, cache)
+            for _, p in ipairs(parts) do
+                tbl12.ResetVelocity(p)
+            end
+            RunService.Heartbeat:Wait()
+        else
+            break
+        end
+    end
+    for _, p in ipairs(parts) do
+        if p.Parent then
+            tbl12.ResetVelocity(p)
+        end
+    end
+    if root.Parent then
+        tbl12.RNO(root)
+    end
+    return root.Parent ~= nil and hum.Health > 0
+end
+
+function tbl12.BreakHoldable(model, timeout, disableRigid)
+    local myChar, _, myHum = tbl12.Char()
+    local myArm = myChar and myChar:FindFirstChild("Left Arm")
+    local leftGripAttachment = myArm and myArm:FindFirstChild("LeftGripAttachment")
+    local holdPart = model and model:FindFirstChild("HoldPart")
+    local holdItemRemoteFunction = holdPart and holdPart:WaitForChild("HoldItemRemoteFunction", 0.45)
+    local dropItemRemoteFunction = holdItemRemoteFunction and holdPart:WaitForChild("DropItemRemoteFunction", 0.45)
+    local rigidConstraint = dropItemRemoteFunction and holdPart:WaitForChild("RigidConstraint", 0.45)
+    if not (myChar and myHum and leftGripAttachment and holdItemRemoteFunction and dropItemRemoteFunction and rigidConstraint) then
+        return false
+    end
+    if disableRigid then
+        rigidConstraint.Enabled = false
+    end
+    local t0 = tick()
+    while true do
+        local state = myChar.Parent and model.Parent and leftGripAttachment.Parent and rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+        if state then
+            state = tick() - t0 < (timeout or 0.6)
+        end
+        if state then
+            task.spawn(function()
+                pcall(holdItemRemoteFunction.InvokeServer, holdItemRemoteFunction, model, myChar)
+            end)
+            task.wait()
+        else
+            break
+        end
+    end
+    if rigidConstraint.Attachment1 ~= leftGripAttachment then
+        return false
+    end
+    task.spawn(function()
+        pcall(dropItemRemoteFunction.InvokeServer, dropItemRemoteFunction, model)
+    end)
+    dropItemRemoteFunction:Destroy()
+    local t1 = tick()
+    while true do
+        RunService.Heartbeat:Wait()
+        if not rigidConstraint.Parent or rigidConstraint.Attachment1 ~= leftGripAttachment or tick() - t1 > 0.45 then
+            break
+        end
+    end
+    if myHum then
+        for _, track in ipairs(myHum:GetPlayingAnimationTracks()) do
+            track:Stop()
+        end
+    end
+    return rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+end
+
+function tbl12.EatAntiInput(plr)
+    local char = tbl12.Char(plr)
+    if char and char:FindFirstChild("Left Arm") then
+        local leftArm = char:FindFirstChild("Left Arm")
+        local _, _, myHum = tbl12.Char()
+        if leftArm and myHum and myHum.Health ~= 0 then
+            for _, part in pairs(leftArm:GetConnectedParts()) do
+                if part.Name == "HoldPart" and (not toysFolder or not part:IsDescendantOf(toysFolder)) then
+                    tbl12.BreakHoldable(part.Parent, 1, true)
+                end
+            end
+        end
+    end
+end
+
+function tbl12.DeleteSeatables(plr)
+    local _, myRoot, myHum = tbl12.Char()
+    local inv, inv2 = tbl12.GetInventory(plr)
+    if not (myHum and myHum.Health > 0 and myRoot and inv) then
+        return false
+    end
+    local function deleteSeat(model)
+        if model:IsA("Model") then
+            local primaryPart = model.PrimaryPart or tbl12.FindNicePart(model)
+            if not primaryPart or not primaryPart:IsA("BasePart") or primaryPart.AssemblyLinearVelocity.Magnitude > 100 then
+                return
+            end
+            local vehicleSeat = model:FindFirstChild("VehicleSeat")
+            if not vehicleSeat or vehicleSeat.Occupant then
+                return
+            end
+            tbl12.DestroyObject(model)
+        end
+    end
+    for _, model in ipairs(inv:GetChildren()) do
+        deleteSeat(model)
+    end
+    if inv2 then
+        for _, model in ipairs(inv2:GetChildren()) do
+            deleteSeat(model)
+        end
+    end
+end
+
+function tbl12.ProcessPlayer(plr, isLoop, isServer)
+    if not plr then return end
+    local methods = tbl7.TargetMethods
+    if not methods then return end
+    local _, root = tbl12.Char(plr)
+
+    local function run(name, func)
+        tbl12.RunPlayerMethod(name, func, plr, isLoop)
+    end
+
+    if methods["Remove Invisibility"] and root then
+        root.Massless = false
+    end
+
+    if methods["Resolve Desync"] then
+        run("Resolve Desync", tbl12.ResolveDesync)
+    end
+
+    if methods.Bring then
+        run("Bring", tbl12.BringPlayer)
+    end
+
+    local kick = methods.Kick
+    local useVoid = false
+    if kick then
+        if isServer and tbl9.KickServerMethod == "Void" then
+            useVoid = true
+        else
+            useVoid = not isServer and not isLoop
+        end
+    end
+
+    if useVoid then
+        run("Kick", tbl12.Void)
+        pcall(tbl12.NotifyKick, plr)
+        if tbl8.DeleteShurInNK then
+            task.spawn(tbl12.RemoveSticky, root)
+        end
+    end
+
+    if methods.Kill then
+        run("Kill", tbl12.Kill)
+    end
+
+    if methods.Void then
+        run("Void", tbl12.Void)
+    end
+
+    if methods["Remove Gucci"] then
+        run("Remove Gucci", tbl12.RemoveGucci)
+    end
+
+    if methods["Break Holdable"] then
+        run("Break Holdable", tbl12.EatAntiInput)
+    end
+
+    if methods["Delete Seatables"] then
+        run("Delete Seatables", tbl12.DeleteSeatables)
+    end
+end
+
+tbl7.MethodQueue = { Workers = {}, Generations = {}, LoopTokens = {}, Epoch = 0 }
+
+function tbl7.MethodQueue.Compact(worker)
+    local items = {}
+    local tail = 0
+    for i = worker.Head, worker.Tail do
+        local item = worker.Items[i]
+        if item then
+            tail = tail + 1
+            items[tail] = item
+        end
+    end
+    worker.Items = items
+    worker.Head = 1
+    worker.Tail = tail
+end
+
+function tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+    if not (name and func and plr) then return end
+    owner = owner or name
+    local worker = tbl7.MethodQueue.Workers[name]
+    if not worker then
+        worker = { Items = {}, Pending = {}, Head = 1, Tail = 0, Running = false }
+        tbl7.MethodQueue.Workers[name] = worker
+    end
+    local gen = tbl7.MethodQueue.Generations[owner] or 0
+    local pending = worker.Pending[plr]
+    if pending and pending.Owner == owner and pending.Epoch == tbl7.MethodQueue.Epoch and pending.Generation == gen then
+        return
+    end
+    local item = { Callback = func, Player = plr, Owner = owner, Epoch = tbl7.MethodQueue.Epoch, Generation = gen }
+    worker.Tail = worker.Tail + 1
+    worker.Items[worker.Tail] = item
+    worker.Pending[plr] = item
+    if worker.Running then return end
+    worker.Running = true
+    task.spawn(function()
+        while not flag11 do
+            local nextItem = worker.Items[worker.Head]
+            if nextItem then
+                worker.Items[worker.Head] = nil
+                worker.Head = worker.Head + 1
+                local valid = nextItem.Epoch == tbl7.MethodQueue.Epoch
+                if valid then
+                    valid = nextItem.Generation == (tbl7.MethodQueue.Generations[nextItem.Owner] or 0)
+                end
+                if valid and nextItem.Player.Parent then
+                    local ok, result = pcall(nextItem.Callback, nextItem.Player)
+                    if not ok then
+                        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+                    end
+                    task.wait()
+                end
+                if worker.Pending[nextItem.Player] == nextItem then
+                    worker.Pending[nextItem.Player] = nil
+                end
+                if worker.Head > 128 and worker.Head > worker.Tail / 2 then
+                    tbl7.MethodQueue.Compact(worker)
+                end
+            else
+                break
+            end
+        end
+        worker.Items = {}
+        worker.Pending = {}
+        worker.Head = 1
+        worker.Tail = 0
+        worker.Running = false
+    end)
+end
+
+function tbl7.MethodQueue.Cancel(name)
+    tbl7.MethodQueue.Generations[name] = (tbl7.MethodQueue.Generations[name] or 0) + 1
+end
+
+function tbl12.RunPlayerMethod(name, func, plr, queue, owner)
+    if not func then return end
+    if queue then
+        tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+        return
+    end
+    local ok, result = pcall(func, plr)
+    if not ok then
+        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+    end
+end
+function tbl12.ToggleMotor6D(char, enabled, alsoSockets)
+    if not char then return end
+    local humanoid = char:FindFirstChild("Humanoid")
+    local torso = char:FindFirstChild("Torso")
+    humanoid = humanoid and humanoid:FindFirstChild("Ragdolled")
+    if not torso or not humanoid then return end
+    if not humanoid.Value then
+        for _, m in ipairs(torso:GetChildren()) do
+            if m:IsA("Motor6D") then
+                m.Enabled = enabled
+            end
+        end
+    end
+    if alsoSockets and (enabled == false or humanoid.Value) then
+        for _, limbName in ipairs({ "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Head" }) do
+            local limb = char:FindFirstChild(limbName)
+            local socket = limb and limb:FindFirstChild("BallSocketConstraint")
+            if socket then
+                socket.Enabled = enabled
+            end
+        end
+    end
+end
+
+local nkLimbOffsets = {
+    Head = CFrame.new(0, 1.5, 0),
+    ["Left Arm"] = CFrame.new(-1.5, 0, 0),
+    ["Right Arm"] = CFrame.new(1.5, 0, 0),
+    ["Left Leg"] = CFrame.new(-0.5, -2, 0),
+    ["Right Leg"] = CFrame.new(0.5, -2, 0),
+    Torso = CFrame.new(),
+}
+
+function tbl12.RepositionLimbs(char, resetVel)
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local torso = char and char:FindFirstChild("Torso")
+    if not root or not torso then return end
+    local neck = torso:FindFirstChild("Neck")
+    if neck and neck.Enabled then return end
+    local look = root.CFrame.LookVector
+    local flat = Vector3.new(look.X, 0, look.Z)
+    if flat.Magnitude < 0.001 then return end
+    local cf = CFrame.lookAt(root.Position, root.Position + flat.Unit)
+    for limbName, offset in pairs(nkLimbOffsets) do
+        local limb = char:FindFirstChild(limbName)
+        if limb and limb:IsA("BasePart") then
+            local target = cf * offset
+            if limb.CFrame ~= target then
+                limb.CFrame = target
+            end
+            if resetVel then
+                tbl12.ResetVelocity(limb)
+            end
+        end
+    end
+end
+
+local destroyThread = nil
+local fallenPartsSaved = nil
+function tbl12.DestroyObject(model, part)
+    if not model or not model:IsA("Model") then return end
+    part = part or tbl12.FindNicePart(model)
+    if not part or part.Anchored or not tbl12.SNO(part) then return end
+    if fallenPartsSaved == nil then
+        local ok, v = pcall(function()
+            return Workspace.FallenPartsDestroyHeight
+        end)
+        fallenPartsSaved = (ok and type(v) == "number") and v or -500
+    end
+    pcall(function()
+        Workspace.FallenPartsDestroyHeight = fallenPartsSaved
+    end)
+    tbl12.PivotTo(model, CFrame.new(0, -11111, 0))
+    if destroyThread then
+        pcall(task.cancel, destroyThread)
+        destroyThread = nil
+    end
+    destroyThread = task.delay(math.max(0.08, math.min(0.25, LocalPlayer:GetNetworkPing() + 0.05)), function()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -10000
+        end)
+        task.wait()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -100
+        end)
+        destroyThread = nil
+    end)
+    task.delay(0.5, tbl12.RNO, part)
+    return true
+end
+
+local killDebounce = setmetatable({}, { __mode = "k" })
+function tbl12.Kill(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if hum and hum.Health ~= 0 and root and spawnLoc and tbl12.GetMagnitude(spawnLoc, root) < 15000 and not killDebounce[char] then
+        hum.BreakJointsOnDeath = false
+        hum:ChangeState(Enum.HumanoidStateType.Dead)
+        tbl12.DestroyObject(char, root)
+        killDebounce[char] = true
+        task.delay(1, function()
+            killDebounce[char] = nil
+        end)
+    end
+end
+
+function tbl12.ResolveDesync(plr)
+    local char, root, hum = tbl12.Char(plr)
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (char and root and hum and hum.Health ~= 0) then return end
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if not spawnLoc or tbl12.GetMagnitude(spawnLoc, root) >= 15000 then return end
+    if not tbl12.IsPartOwner(root) and not tbl12.SNO(root) then return false end
+    tbl12.ResetVelocity(root)
+    task.delay(0.35, tbl12.RNO, root)
+    return root.Parent ~= nil
+end
+
+function tbl12.BringPlayer(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local myChar, myRoot, myHum = tbl12.Char()
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (root and hum and hum.Health > 0 and myRoot and myHum and myHum.Health > 0) then return end
+    if not tbl12.IsNetworkOwner(root) and not tbl12.SNO(root) then return end
+    local targetCF = myRoot.CFrame * CFrame.new(0, 0, -5)
+    local parts = tbl12.QueryParts(char)
+    local cache = {}
+    for _ = 1, 3 do
+        if flag11 then break end
+        if root.Parent and char.Parent and hum.Health > 0 then
+            tbl12.PivotTo(char, targetCF * root.CFrame:Inverse() * char:GetPivot(), parts, cache)
+            for _, p in ipairs(parts) do
+                tbl12.ResetVelocity(p)
+            end
+            RunService.Heartbeat:Wait()
+        else
+            break
+        end
+    end
+    for _, p in ipairs(parts) do
+        if p.Parent then
+            tbl12.ResetVelocity(p)
+        end
+    end
+    if root.Parent then
+        tbl12.RNO(root)
+    end
+    return root.Parent ~= nil and hum.Health > 0
+end
+
+function tbl12.BreakHoldable(model, timeout, disableRigid)
+    local myChar, _, myHum = tbl12.Char()
+    local myArm = myChar and myChar:FindFirstChild("Left Arm")
+    local leftGripAttachment = myArm and myArm:FindFirstChild("LeftGripAttachment")
+    local holdPart = model and model:FindFirstChild("HoldPart")
+    local holdItemRemoteFunction = holdPart and holdPart:WaitForChild("HoldItemRemoteFunction", 0.45)
+    local dropItemRemoteFunction = holdItemRemoteFunction and holdPart:WaitForChild("DropItemRemoteFunction", 0.45)
+    local rigidConstraint = dropItemRemoteFunction and holdPart:WaitForChild("RigidConstraint", 0.45)
+    if not (myChar and myHum and leftGripAttachment and holdItemRemoteFunction and dropItemRemoteFunction and rigidConstraint) then
+        return false
+    end
+    if disableRigid then
+        rigidConstraint.Enabled = false
+    end
+    local t0 = tick()
+    while true do
+        local state = myChar.Parent and model.Parent and leftGripAttachment.Parent and rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+        if state then
+            state = tick() - t0 < (timeout or 0.6)
+        end
+        if state then
+            task.spawn(function()
+                pcall(holdItemRemoteFunction.InvokeServer, holdItemRemoteFunction, model, myChar)
+            end)
+            task.wait()
+        else
+            break
+        end
+    end
+    if rigidConstraint.Attachment1 ~= leftGripAttachment then
+        return false
+    end
+    task.spawn(function()
+        pcall(dropItemRemoteFunction.InvokeServer, dropItemRemoteFunction, model)
+    end)
+    dropItemRemoteFunction:Destroy()
+    local t1 = tick()
+    while true do
+        RunService.Heartbeat:Wait()
+        if not rigidConstraint.Parent or rigidConstraint.Attachment1 ~= leftGripAttachment or tick() - t1 > 0.45 then
+            break
+        end
+    end
+    if myHum then
+        for _, track in ipairs(myHum:GetPlayingAnimationTracks()) do
+            track:Stop()
+        end
+    end
+    return rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+end
+
+function tbl12.EatAntiInput(plr)
+    local char = tbl12.Char(plr)
+    if char and char:FindFirstChild("Left Arm") then
+        local leftArm = char:FindFirstChild("Left Arm")
+        local _, _, myHum = tbl12.Char()
+        if leftArm and myHum and myHum.Health ~= 0 then
+            for _, part in pairs(leftArm:GetConnectedParts()) do
+                if part.Name == "HoldPart" and (not toysFolder or not part:IsDescendantOf(toysFolder)) then
+                    tbl12.BreakHoldable(part.Parent, 1, true)
+                end
+            end
+        end
+    end
+end
+
+function tbl12.DeleteSeatables(plr)
+    local _, myRoot, myHum = tbl12.Char()
+    local inv, inv2 = tbl12.GetInventory(plr)
+    if not (myHum and myHum.Health > 0 and myRoot and inv) then
+        return false
+    end
+    local function deleteSeat(model)
+        if model:IsA("Model") then
+            local primaryPart = model.PrimaryPart or tbl12.FindNicePart(model)
+            if not primaryPart or not primaryPart:IsA("BasePart") or primaryPart.AssemblyLinearVelocity.Magnitude > 100 then
+                return
+            end
+            local vehicleSeat = model:FindFirstChild("VehicleSeat")
+            if not vehicleSeat or vehicleSeat.Occupant then
+                return
+            end
+            tbl12.DestroyObject(model)
+        end
+    end
+    for _, model in ipairs(inv:GetChildren()) do
+        deleteSeat(model)
+    end
+    if inv2 then
+        for _, model in ipairs(inv2:GetChildren()) do
+            deleteSeat(model)
+        end
+    end
+end
+
+function tbl12.ProcessPlayer(plr, isLoop, isServer)
+    if not plr then return end
+    local methods = tbl7.TargetMethods
+    if not methods then return end
+    local _, root = tbl12.Char(plr)
+
+    local function run(name, func)
+        tbl12.RunPlayerMethod(name, func, plr, isLoop)
+    end
+
+    if methods["Remove Invisibility"] and root then
+        root.Massless = false
+    end
+
+    if methods["Resolve Desync"] then
+        run("Resolve Desync", tbl12.ResolveDesync)
+    end
+
+    if methods.Bring then
+        run("Bring", tbl12.BringPlayer)
+    end
+
+    local kick = methods.Kick
+    local useVoid = false
+    if kick then
+        if isServer and tbl9.KickServerMethod == "Void" then
+            useVoid = true
+        else
+            useVoid = not isServer and not isLoop
+        end
+    end
+
+    if useVoid then
+        run("Kick", tbl12.Void)
+        pcall(tbl12.NotifyKick, plr)
+        if tbl8.DeleteShurInNK then
+            task.spawn(tbl12.RemoveSticky, root)
+        end
+    end
+
+    if methods.Kill then
+        run("Kill", tbl12.Kill)
+    end
+
+    if methods.Void then
+        run("Void", tbl12.Void)
+    end
+
+    if methods["Remove Gucci"] then
+        run("Remove Gucci", tbl12.RemoveGucci)
+    end
+
+    if methods["Break Holdable"] then
+        run("Break Holdable", tbl12.EatAntiInput)
+    end
+
+    if methods["Delete Seatables"] then
+        run("Delete Seatables", tbl12.DeleteSeatables)
+    end
+end
+
+tbl7.MethodQueue = { Workers = {}, Generations = {}, LoopTokens = {}, Epoch = 0 }
+
+function tbl7.MethodQueue.Compact(worker)
+    local items = {}
+    local tail = 0
+    for i = worker.Head, worker.Tail do
+        local item = worker.Items[i]
+        if item then
+            tail = tail + 1
+            items[tail] = item
+        end
+    end
+    worker.Items = items
+    worker.Head = 1
+    worker.Tail = tail
+end
+
+function tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+    if not (name and func and plr) then return end
+    owner = owner or name
+    local worker = tbl7.MethodQueue.Workers[name]
+    if not worker then
+        worker = { Items = {}, Pending = {}, Head = 1, Tail = 0, Running = false }
+        tbl7.MethodQueue.Workers[name] = worker
+    end
+    local gen = tbl7.MethodQueue.Generations[owner] or 0
+    local pending = worker.Pending[plr]
+    if pending and pending.Owner == owner and pending.Epoch == tbl7.MethodQueue.Epoch and pending.Generation == gen then
+        return
+    end
+    local item = { Callback = func, Player = plr, Owner = owner, Epoch = tbl7.MethodQueue.Epoch, Generation = gen }
+    worker.Tail = worker.Tail + 1
+    worker.Items[worker.Tail] = item
+    worker.Pending[plr] = item
+    if worker.Running then return end
+    worker.Running = true
+    task.spawn(function()
+        while not flag11 do
+            local nextItem = worker.Items[worker.Head]
+            if nextItem then
+                worker.Items[worker.Head] = nil
+                worker.Head = worker.Head + 1
+                local valid = nextItem.Epoch == tbl7.MethodQueue.Epoch
+                if valid then
+                    valid = nextItem.Generation == (tbl7.MethodQueue.Generations[nextItem.Owner] or 0)
+                end
+                if valid and nextItem.Player.Parent then
+                    local ok, result = pcall(nextItem.Callback, nextItem.Player)
+                    if not ok then
+                        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+                    end
+                    task.wait()
+                end
+                if worker.Pending[nextItem.Player] == nextItem then
+                    worker.Pending[nextItem.Player] = nil
+                end
+                if worker.Head > 128 and worker.Head > worker.Tail / 2 then
+                    tbl7.MethodQueue.Compact(worker)
+                end
+            else
+                break
+            end
+        end
+        worker.Items = {}
+        worker.Pending = {}
+        worker.Head = 1
+        worker.Tail = 0
+        worker.Running = false
+    end)
+end
+
+function tbl7.MethodQueue.Cancel(name)
+    tbl7.MethodQueue.Generations[name] = (tbl7.MethodQueue.Generations[name] or 0) + 1
+end
+
+function tbl12.RunPlayerMethod(name, func, plr, queue, owner)
+    if not func then return end
+    if queue then
+        tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+        return
+    end
+    local ok, result = pcall(func, plr)
+    if not ok then
+        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+    end
+end
+function tbl12.ToggleMotor6D(char, enabled, alsoSockets)
+    if not char then return end
+    local humanoid = char:FindFirstChild("Humanoid")
+    local torso = char:FindFirstChild("Torso")
+    humanoid = humanoid and humanoid:FindFirstChild("Ragdolled")
+    if not torso or not humanoid then return end
+    if not humanoid.Value then
+        for _, m in ipairs(torso:GetChildren()) do
+            if m:IsA("Motor6D") then
+                m.Enabled = enabled
+            end
+        end
+    end
+    if alsoSockets and (enabled == false or humanoid.Value) then
+        for _, limbName in ipairs({ "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Head" }) do
+            local limb = char:FindFirstChild(limbName)
+            local socket = limb and limb:FindFirstChild("BallSocketConstraint")
+            if socket then
+                socket.Enabled = enabled
+            end
+        end
+    end
+end
+
+local nkLimbOffsets = {
+    Head = CFrame.new(0, 1.5, 0),
+    ["Left Arm"] = CFrame.new(-1.5, 0, 0),
+    ["Right Arm"] = CFrame.new(1.5, 0, 0),
+    ["Left Leg"] = CFrame.new(-0.5, -2, 0),
+    ["Right Leg"] = CFrame.new(0.5, -2, 0),
+    Torso = CFrame.new(),
+}
+
+function tbl12.RepositionLimbs(char, resetVel)
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local torso = char and char:FindFirstChild("Torso")
+    if not root or not torso then return end
+    local neck = torso:FindFirstChild("Neck")
+    if neck and neck.Enabled then return end
+    local look = root.CFrame.LookVector
+    local flat = Vector3.new(look.X, 0, look.Z)
+    if flat.Magnitude < 0.001 then return end
+    local cf = CFrame.lookAt(root.Position, root.Position + flat.Unit)
+    for limbName, offset in pairs(nkLimbOffsets) do
+        local limb = char:FindFirstChild(limbName)
+        if limb and limb:IsA("BasePart") then
+            local target = cf * offset
+            if limb.CFrame ~= target then
+                limb.CFrame = target
+            end
+            if resetVel then
+                tbl12.ResetVelocity(limb)
+            end
+        end
+    end
+end
+
+local destroyThread = nil
+local fallenPartsSaved = nil
+function tbl12.DestroyObject(model, part)
+    if not model or not model:IsA("Model") then return end
+    part = part or tbl12.FindNicePart(model)
+    if not part or part.Anchored or not tbl12.SNO(part) then return end
+    if fallenPartsSaved == nil then
+        local ok, v = pcall(function()
+            return Workspace.FallenPartsDestroyHeight
+        end)
+        fallenPartsSaved = (ok and type(v) == "number") and v or -500
+    end
+    pcall(function()
+        Workspace.FallenPartsDestroyHeight = fallenPartsSaved
+    end)
+    tbl12.PivotTo(model, CFrame.new(0, -11111, 0))
+    if destroyThread then
+        pcall(task.cancel, destroyThread)
+        destroyThread = nil
+    end
+    destroyThread = task.delay(math.max(0.08, math.min(0.25, LocalPlayer:GetNetworkPing() + 0.05)), function()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -10000
+        end)
+        task.wait()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -100
+        end)
+        destroyThread = nil
+    end)
+    task.delay(0.5, tbl12.RNO, part)
+    return true
+end
+
+local killDebounce = setmetatable({}, { __mode = "k" })
+function tbl12.Kill(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if hum and hum.Health ~= 0 and root and spawnLoc and tbl12.GetMagnitude(spawnLoc, root) < 15000 and not killDebounce[char] then
+        hum.BreakJointsOnDeath = false
+        hum:ChangeState(Enum.HumanoidStateType.Dead)
+        tbl12.DestroyObject(char, root)
+        killDebounce[char] = true
+        task.delay(1, function()
+            killDebounce[char] = nil
+        end)
+    end
+end
+
+function tbl12.ResolveDesync(plr)
+    local char, root, hum = tbl12.Char(plr)
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (char and root and hum and hum.Health ~= 0) then return end
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if not spawnLoc or tbl12.GetMagnitude(spawnLoc, root) >= 15000 then return end
+    if not tbl12.IsPartOwner(root) and not tbl12.SNO(root) then return false end
+    tbl12.ResetVelocity(root)
+    task.delay(0.35, tbl12.RNO, root)
+    return root.Parent ~= nil
+end
+
+function tbl12.BringPlayer(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local myChar, myRoot, myHum = tbl12.Char()
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (root and hum and hum.Health > 0 and myRoot and myHum and myHum.Health > 0) then return end
+    if not tbl12.IsNetworkOwner(root) and not tbl12.SNO(root) then return end
+    local targetCF = myRoot.CFrame * CFrame.new(0, 0, -5)
+    local parts = tbl12.QueryParts(char)
+    local cache = {}
+    for _ = 1, 3 do
+        if flag11 then break end
+        if root.Parent and char.Parent and hum.Health > 0 then
+            tbl12.PivotTo(char, targetCF * root.CFrame:Inverse() * char:GetPivot(), parts, cache)
+            for _, p in ipairs(parts) do
+                tbl12.ResetVelocity(p)
+            end
+            RunService.Heartbeat:Wait()
+        else
+            break
+        end
+    end
+    for _, p in ipairs(parts) do
+        if p.Parent then
+            tbl12.ResetVelocity(p)
+        end
+    end
+    if root.Parent then
+        tbl12.RNO(root)
+    end
+    return root.Parent ~= nil and hum.Health > 0
+end
+
+function tbl12.BreakHoldable(model, timeout, disableRigid)
+    local myChar, _, myHum = tbl12.Char()
+    local myArm = myChar and myChar:FindFirstChild("Left Arm")
+    local leftGripAttachment = myArm and myArm:FindFirstChild("LeftGripAttachment")
+    local holdPart = model and model:FindFirstChild("HoldPart")
+    local holdItemRemoteFunction = holdPart and holdPart:WaitForChild("HoldItemRemoteFunction", 0.45)
+    local dropItemRemoteFunction = holdItemRemoteFunction and holdPart:WaitForChild("DropItemRemoteFunction", 0.45)
+    local rigidConstraint = dropItemRemoteFunction and holdPart:WaitForChild("RigidConstraint", 0.45)
+    if not (myChar and myHum and leftGripAttachment and holdItemRemoteFunction and dropItemRemoteFunction and rigidConstraint) then
+        return false
+    end
+    if disableRigid then
+        rigidConstraint.Enabled = false
+    end
+    local t0 = tick()
+    while true do
+        local state = myChar.Parent and model.Parent and leftGripAttachment.Parent and rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+        if state then
+            state = tick() - t0 < (timeout or 0.6)
+        end
+        if state then
+            task.spawn(function()
+                pcall(holdItemRemoteFunction.InvokeServer, holdItemRemoteFunction, model, myChar)
+            end)
+            task.wait()
+        else
+            break
+        end
+    end
+    if rigidConstraint.Attachment1 ~= leftGripAttachment then
+        return false
+    end
+    task.spawn(function()
+        pcall(dropItemRemoteFunction.InvokeServer, dropItemRemoteFunction, model)
+    end)
+    dropItemRemoteFunction:Destroy()
+    local t1 = tick()
+    while true do
+        RunService.Heartbeat:Wait()
+        if not rigidConstraint.Parent or rigidConstraint.Attachment1 ~= leftGripAttachment or tick() - t1 > 0.45 then
+            break
+        end
+    end
+    if myHum then
+        for _, track in ipairs(myHum:GetPlayingAnimationTracks()) do
+            track:Stop()
+        end
+    end
+    return rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+end
+
+function tbl12.EatAntiInput(plr)
+    local char = tbl12.Char(plr)
+    if char and char:FindFirstChild("Left Arm") then
+        local leftArm = char:FindFirstChild("Left Arm")
+        local _, _, myHum = tbl12.Char()
+        if leftArm and myHum and myHum.Health ~= 0 then
+            for _, part in pairs(leftArm:GetConnectedParts()) do
+                if part.Name == "HoldPart" and (not toysFolder or not part:IsDescendantOf(toysFolder)) then
+                    tbl12.BreakHoldable(part.Parent, 1, true)
+                end
+            end
+        end
+    end
+end
+
+function tbl12.DeleteSeatables(plr)
+    local _, myRoot, myHum = tbl12.Char()
+    local inv, inv2 = tbl12.GetInventory(plr)
+    if not (myHum and myHum.Health > 0 and myRoot and inv) then
+        return false
+    end
+    local function deleteSeat(model)
+        if model:IsA("Model") then
+            local primaryPart = model.PrimaryPart or tbl12.FindNicePart(model)
+            if not primaryPart or not primaryPart:IsA("BasePart") or primaryPart.AssemblyLinearVelocity.Magnitude > 100 then
+                return
+            end
+            local vehicleSeat = model:FindFirstChild("VehicleSeat")
+            if not vehicleSeat or vehicleSeat.Occupant then
+                return
+            end
+            tbl12.DestroyObject(model)
+        end
+    end
+    for _, model in ipairs(inv:GetChildren()) do
+        deleteSeat(model)
+    end
+    if inv2 then
+        for _, model in ipairs(inv2:GetChildren()) do
+            deleteSeat(model)
+        end
+    end
+end
+
+function tbl12.ProcessPlayer(plr, isLoop, isServer)
+    if not plr then return end
+    local methods = tbl7.TargetMethods
+    if not methods then return end
+    local _, root = tbl12.Char(plr)
+
+    local function run(name, func)
+        tbl12.RunPlayerMethod(name, func, plr, isLoop)
+    end
+
+    if methods["Remove Invisibility"] and root then
+        root.Massless = false
+    end
+
+    if methods["Resolve Desync"] then
+        run("Resolve Desync", tbl12.ResolveDesync)
+    end
+
+    if methods.Bring then
+        run("Bring", tbl12.BringPlayer)
+    end
+
+    local kick = methods.Kick
+    local useVoid = false
+    if kick then
+        if isServer and tbl9.KickServerMethod == "Void" then
+            useVoid = true
+        else
+            useVoid = not isServer and not isLoop
+        end
+    end
+
+    if useVoid then
+        run("Kick", tbl12.Void)
+        pcall(tbl12.NotifyKick, plr)
+        if tbl8.DeleteShurInNK then
+            task.spawn(tbl12.RemoveSticky, root)
+        end
+    end
+
+    if methods.Kill then
+        run("Kill", tbl12.Kill)
+    end
+
+    if methods.Void then
+        run("Void", tbl12.Void)
+    end
+
+    if methods["Remove Gucci"] then
+        run("Remove Gucci", tbl12.RemoveGucci)
+    end
+
+    if methods["Break Holdable"] then
+        run("Break Holdable", tbl12.EatAntiInput)
+    end
+
+    if methods["Delete Seatables"] then
+        run("Delete Seatables", tbl12.DeleteSeatables)
+    end
+end
+
+tbl7.MethodQueue = { Workers = {}, Generations = {}, LoopTokens = {}, Epoch = 0 }
+
+function tbl7.MethodQueue.Compact(worker)
+    local items = {}
+    local tail = 0
+    for i = worker.Head, worker.Tail do
+        local item = worker.Items[i]
+        if item then
+            tail = tail + 1
+            items[tail] = item
+        end
+    end
+    worker.Items = items
+    worker.Head = 1
+    worker.Tail = tail
+end
+
+function tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+    if not (name and func and plr) then return end
+    owner = owner or name
+    local worker = tbl7.MethodQueue.Workers[name]
+    if not worker then
+        worker = { Items = {}, Pending = {}, Head = 1, Tail = 0, Running = false }
+        tbl7.MethodQueue.Workers[name] = worker
+    end
+    local gen = tbl7.MethodQueue.Generations[owner] or 0
+    local pending = worker.Pending[plr]
+    if pending and pending.Owner == owner and pending.Epoch == tbl7.MethodQueue.Epoch and pending.Generation == gen then
+        return
+    end
+    local item = { Callback = func, Player = plr, Owner = owner, Epoch = tbl7.MethodQueue.Epoch, Generation = gen }
+    worker.Tail = worker.Tail + 1
+    worker.Items[worker.Tail] = item
+    worker.Pending[plr] = item
+    if worker.Running then return end
+    worker.Running = true
+    task.spawn(function()
+        while not flag11 do
+            local nextItem = worker.Items[worker.Head]
+            if nextItem then
+                worker.Items[worker.Head] = nil
+                worker.Head = worker.Head + 1
+                local valid = nextItem.Epoch == tbl7.MethodQueue.Epoch
+                if valid then
+                    valid = nextItem.Generation == (tbl7.MethodQueue.Generations[nextItem.Owner] or 0)
+                end
+                if valid and nextItem.Player.Parent then
+                    local ok, result = pcall(nextItem.Callback, nextItem.Player)
+                    if not ok then
+                        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+                    end
+                    task.wait()
+                end
+                if worker.Pending[nextItem.Player] == nextItem then
+                    worker.Pending[nextItem.Player] = nil
+                end
+                if worker.Head > 128 and worker.Head > worker.Tail / 2 then
+                    tbl7.MethodQueue.Compact(worker)
+                end
+            else
+                break
+            end
+        end
+        worker.Items = {}
+        worker.Pending = {}
+        worker.Head = 1
+        worker.Tail = 0
+        worker.Running = false
+    end)
+end
+
+function tbl7.MethodQueue.Cancel(name)
+    tbl7.MethodQueue.Generations[name] = (tbl7.MethodQueue.Generations[name] or 0) + 1
+end
+
+function tbl12.RunPlayerMethod(name, func, plr, queue, owner)
+    if not func then return end
+    if queue then
+        tbl7.MethodQueue.Enqueue(name, func, plr, owner)
+        return
+    end
+    local ok, result = pcall(func, plr)
+    if not ok then
+        warn(("[FTAP] %s failed: %s"):format(name, tostring(result)))
+    end
+end
+function tbl12.ToggleMotor6D(char, enabled, alsoSockets)
+    if not char then return end
+    local humanoid = char:FindFirstChild("Humanoid")
+    local torso = char:FindFirstChild("Torso")
+    humanoid = humanoid and humanoid:FindFirstChild("Ragdolled")
+    if not torso or not humanoid then return end
+    if not humanoid.Value then
+        for _, m in ipairs(torso:GetChildren()) do
+            if m:IsA("Motor6D") then
+                m.Enabled = enabled
+            end
+        end
+    end
+    if alsoSockets and (enabled == false or humanoid.Value) then
+        for _, limbName in ipairs({ "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Head" }) do
+            local limb = char:FindFirstChild(limbName)
+            local socket = limb and limb:FindFirstChild("BallSocketConstraint")
+            if socket then
+                socket.Enabled = enabled
+            end
+        end
+    end
+end
+
+local nkLimbOffsets = {
+    Head = CFrame.new(0, 1.5, 0),
+    ["Left Arm"] = CFrame.new(-1.5, 0, 0),
+    ["Right Arm"] = CFrame.new(1.5, 0, 0),
+    ["Left Leg"] = CFrame.new(-0.5, -2, 0),
+    ["Right Leg"] = CFrame.new(0.5, -2, 0),
+    Torso = CFrame.new(),
+}
+
+function tbl12.RepositionLimbs(char, resetVel)
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local torso = char and char:FindFirstChild("Torso")
+    if not root or not torso then return end
+    local neck = torso:FindFirstChild("Neck")
+    if neck and neck.Enabled then return end
+    local look = root.CFrame.LookVector
+    local flat = Vector3.new(look.X, 0, look.Z)
+    if flat.Magnitude < 0.001 then return end
+    local cf = CFrame.lookAt(root.Position, root.Position + flat.Unit)
+    for limbName, offset in pairs(nkLimbOffsets) do
+        local limb = char:FindFirstChild(limbName)
+        if limb and limb:IsA("BasePart") then
+            local target = cf * offset
+            if limb.CFrame ~= target then
+                limb.CFrame = target
+            end
+            if resetVel then
+                tbl12.ResetVelocity(limb)
+            end
+        end
+    end
+end
+
+local destroyThread = nil
+local fallenPartsSaved = nil
+function tbl12.DestroyObject(model, part)
+    if not model or not model:IsA("Model") then return end
+    part = part or tbl12.FindNicePart(model)
+    if not part or part.Anchored or not tbl12.SNO(part) then return end
+    if fallenPartsSaved == nil then
+        local ok, v = pcall(function()
+            return Workspace.FallenPartsDestroyHeight
+        end)
+        fallenPartsSaved = (ok and type(v) == "number") and v or -500
+    end
+    pcall(function()
+        Workspace.FallenPartsDestroyHeight = fallenPartsSaved
+    end)
+    tbl12.PivotTo(model, CFrame.new(0, -11111, 0))
+    if destroyThread then
+        pcall(task.cancel, destroyThread)
+        destroyThread = nil
+    end
+    destroyThread = task.delay(math.max(0.08, math.min(0.25, LocalPlayer:GetNetworkPing() + 0.05)), function()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -10000
+        end)
+        task.wait()
+        pcall(function()
+            Workspace.FallenPartsDestroyHeight = -100
+        end)
+        destroyThread = nil
+    end)
+    task.delay(0.5, tbl12.RNO, part)
+    return true
+end
+
+local killDebounce = setmetatable({}, { __mode = "k" })
+function tbl12.Kill(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if hum and hum.Health ~= 0 and root and spawnLoc and tbl12.GetMagnitude(spawnLoc, root) < 15000 and not killDebounce[char] then
+        hum.BreakJointsOnDeath = false
+        hum:ChangeState(Enum.HumanoidStateType.Dead)
+        tbl12.DestroyObject(char, root)
+        killDebounce[char] = true
+        task.delay(1, function()
+            killDebounce[char] = nil
+        end)
+    end
+end
+
+function tbl12.ResolveDesync(plr)
+    local char, root, hum = tbl12.Char(plr)
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (char and root and hum and hum.Health ~= 0) then return end
+    local spawnLoc = Workspace:FindFirstChild("SpawnLocation")
+    if not spawnLoc or tbl12.GetMagnitude(spawnLoc, root) >= 15000 then return end
+    if not tbl12.IsPartOwner(root) and not tbl12.SNO(root) then return false end
+    tbl12.ResetVelocity(root)
+    task.delay(0.35, tbl12.RNO, root)
+    return root.Parent ~= nil
+end
+
+function tbl12.BringPlayer(plr)
+    local char, root, hum = tbl12.Char(plr)
+    local myChar, myRoot, myHum = tbl12.Char()
+    if plr == LocalPlayer or tbl12.IsProtectedPlayer(plr) then return end
+    if not (root and hum and hum.Health > 0 and myRoot and myHum and myHum.Health > 0) then return end
+    if not tbl12.IsNetworkOwner(root) and not tbl12.SNO(root) then return end
+    local targetCF = myRoot.CFrame * CFrame.new(0, 0, -5)
+    local parts = tbl12.QueryParts(char)
+    local cache = {}
+    for _ = 1, 3 do
+        if flag11 then break end
+        if root.Parent and char.Parent and hum.Health > 0 then
+            tbl12.PivotTo(char, targetCF * root.CFrame:Inverse() * char:GetPivot(), parts, cache)
+            for _, p in ipairs(parts) do
+                tbl12.ResetVelocity(p)
+            end
+            RunService.Heartbeat:Wait()
+        else
+            break
+        end
+    end
+    for _, p in ipairs(parts) do
+        if p.Parent then
+            tbl12.ResetVelocity(p)
+        end
+    end
+    if root.Parent then
+        tbl12.RNO(root)
+    end
+    return root.Parent ~= nil and hum.Health > 0
+end
+
+function tbl12.BreakHoldable(model, timeout, disableRigid)
+    local myChar, _, myHum = tbl12.Char()
+    local myArm = myChar and myChar:FindFirstChild("Left Arm")
+    local leftGripAttachment = myArm and myArm:FindFirstChild("LeftGripAttachment")
+    local holdPart = model and model:FindFirstChild("HoldPart")
+    local holdItemRemoteFunction = holdPart and holdPart:WaitForChild("HoldItemRemoteFunction", 0.45)
+    local dropItemRemoteFunction = holdItemRemoteFunction and holdPart:WaitForChild("DropItemRemoteFunction", 0.45)
+    local rigidConstraint = dropItemRemoteFunction and holdPart:WaitForChild("RigidConstraint", 0.45)
+    if not (myChar and myHum and leftGripAttachment and holdItemRemoteFunction and dropItemRemoteFunction and rigidConstraint) then
+        return false
+    end
+    if disableRigid then
+        rigidConstraint.Enabled = false
+    end
+    local t0 = tick()
+    while true do
+        local state = myChar.Parent and model.Parent and leftGripAttachment.Parent and rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+        if state then
+            state = tick() - t0 < (timeout or 0.6)
+        end
+        if state then
+            task.spawn(function()
+                pcall(holdItemRemoteFunction.InvokeServer, holdItemRemoteFunction, model, myChar)
+            end)
+            task.wait()
+        else
+            break
+        end
+    end
+    if rigidConstraint.Attachment1 ~= leftGripAttachment then
+        return false
+    end
+    task.spawn(function()
+        pcall(dropItemRemoteFunction.InvokeServer, dropItemRemoteFunction, model)
+    end)
+    dropItemRemoteFunction:Destroy()
+    local t1 = tick()
+    while true do
+        RunService.Heartbeat:Wait()
+        if not rigidConstraint.Parent or rigidConstraint.Attachment1 ~= leftGripAttachment or tick() - t1 > 0.45 then
+            break
+        end
+    end
+    if myHum then
+        for _, track in ipairs(myHum:GetPlayingAnimationTracks()) do
+            track:Stop()
+        end
+    end
+    return rigidConstraint.Parent and rigidConstraint.Attachment1 ~= leftGripAttachment
+end
+
+function tbl12.EatAntiInput(plr)
+    local char = tbl12.Char(plr)
+    if char and char:FindFirstChild("Left Arm") then
+        local leftArm = char:FindFirstChild("Left Arm")
+        local _, _, myHum = tbl12.Char()
+        if leftArm and myHum and myHum.Health ~= 0 then
+            for _, part in pairs(leftArm:GetConnectedParts()) do
+                if part.Name == "HoldPart" and (not toysFolder or not part:IsDescendantOf(toysFolder)) then
+                    tbl12.BreakHoldable(part.Parent, 1, true)
+                end
+            end
+        end
+    end
+end
+
+function tbl12.DeleteSeatables(plr)
+    local _, myRoot, myHum = tbl12.Char()
+    local inv, inv2 = tbl12.GetInventory(plr)
+    if not (myHum and myHum.Health > 0 and myRoot and inv) then
+        return false
+    end
+    local function deleteSeat(model)
+        if model:IsA("Model") then
+            local primaryPart = model.PrimaryPart or tbl12.FindNicePart(model)
+            if not primaryPart or not primaryPart:IsA("BasePart") or primaryPart.AssemblyLinearVelocity.Magnitude > 100 then
+                return
+            end
+            local vehicleSeat = model:FindFirstChild("VehicleSeat")
+            if not vehicleSeat or vehicleSeat.Occupant then
+                return
+            end
+            tbl12.DestroyObject(model)
+        end
+    end
+    for _, model in ipairs(inv:GetChildren()) do
+        deleteSeat(model)
+    end
+    if inv2 then
+        for _, model in ipairs(inv2:GetChildren()) do
+            deleteSeat(model)
+        end
+    end
+end
+
+function tbl12.ProcessPlayer(plr, isLoop, isServer)
+    if not plr then return end
+    local methods = tbl7.TargetMethods
+    if not methods then return end
+    local _, root = tbl12.Char(plr)
+
+    local function run(name, func)
+        tbl12.RunPlayerMethod(name, func, plr, isLoop)
+    end
+
+    if methods["Remove Invisibility"] and root then
+        root.Massless = false
+    end
+
+    if methods["Resolve Desync"] then
+        run("Resolve Desync", tbl12.ResolveDesync)
+    end
+
+    if methods.Bring then
+        run("Bring", tbl12.BringPlayer)
+    end
+
+    local kick = methods.Kick
+    local useVoid = false
+    if kick then
+        if isServer and tbl9.KickServerMethod == "Void" then
+            useVoid = true
+        else
+            useVoid = not isServer and not isLoop
+        end
+    end
+
+    if useVoid then
+        run("Kick", tbl12.Void)
+        pcall(tbl12.NotifyKick, plr)
+        if tbl8.DeleteShurInNK then
+            task.spawn(tbl12.RemoveSticky, root)
+        end
+    end
+
+    if methods.Kill then
+        run("Kill", tbl12.Kill)
+    end
+
+    if methods.Void then
+        run("Void", tbl12.Void)
+    end
+
+    if methods["Remove Gucci"] then
+        run("Remove Gucci", tbl12.RemoveGucci)
+    end
+
+    if methods["Break Holdable"] then
+        run("Break Holdable", tbl12.EatAntiInput)
+    end
+
+    if methods["Delete Seatables"] then
+        run("Delete Seatables", tbl12.DeleteSeatables)
+    end
 end
 
 local function AK_getHRP()
@@ -5601,180 +6657,6 @@ do
         end
     end)
 
-    tbl8.GCNileEngine = true
-    local gcNileLimbs = { "Torso", "Head", "Right Arm", "Left Arm", "Right Leg", "Left Leg" }
-    local gcNileState = { Plate = nil, WasOn = false }
-
-    local function gcNileDestroyPlate()
-        local plate = toysFolder and toysFolder:FindFirstChild("RagdollForPoses")
-        if plate then
-            pcall(function() DestroyToyRE:FireServer(plate) end)
-        end
-        gcNileState.Plate = nil
-    end
-
-    local function gcNileEnsurePlate(myHRP)
-        local plate = toysFolder and toysFolder:FindFirstChild("RagdollForPoses")
-        if not (plate and plate:FindFirstChild("SoundPart")) then
-            gcNileDestroyPlate()
-            local can = LocalPlayer:FindFirstChild("CanSpawnToy")
-            if can and not can.Value then return nil end
-            pcall(function()
-                SpawnToyRF:InvokeServer("FoodPlate", (myHRP and myHRP.CFrame or CFrame.new()) * CFrame.new(0, 10, 20), Vector3.zero)
-            end)
-            plate = toysFolder and toysFolder:WaitForChild("FoodPlate", 1.5)
-            if not plate then return nil end
-            plate.Name = "RagdollForPoses"
-        end
-        local sp = plate:FindFirstChild("SoundPart")
-        if not sp then return nil end
-        local po = sp:FindFirstChild("PartOwner")
-        if not (po and po.Value == LocalPlayer.Name) then
-            pcall(function() SetNetworkOwner:FireServer(sp, sp.CFrame) end)
-            return nil
-        end
-        pcall(function()
-            sp.CanCollide = false
-            sp.CanQuery = false
-            sp.Transparency = 1
-            if not sp:FindFirstChild("NilePlateBP") then
-                local bp = Instance.new("BodyPosition")
-                bp.Name = "NilePlateBP"
-                bp.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-                bp.D = 100
-                bp.Position = Vector3.new(0, 670000, 0)
-                bp.Parent = sp
-                sp.CFrame = CFrame.new(0, 670000, 0)
-            end
-        end)
-        gcNileState.Plate = plate
-        return plate
-    end
-
-    local function gcNileRagdoll(plate, targetChar)
-        local sp = plate and plate:FindFirstChild("SoundPart")
-        local torso = targetChar and targetChar:FindFirstChild("Torso")
-        if not (sp and torso) then return end
-        pcall(function()
-            sp.CFrame = torso.CFrame * CFrame.new(0, 0.5, 0) * CFrame.Angles(math.rad(90), 0, 0)
-        end)
-        task.wait(0.1)
-        pcall(function()
-            sp.CFrame = CFrame.new(0, 670000, 0)
-        end)
-    end
-
-    local function gcNilePickTarget()
-        for k, on in pairs(SelectedPlayersAC) do
-            if on and typeof(k) == "Instance" and k:IsA("Player") and k.Parent == Players and k ~= LocalPlayer then
-                return k.Character
-            end
-        end
-        return nil
-    end
-
-    local function gcNileStop()
-        local targetChar = gcNilePickTarget()
-        if targetChar then
-            pcall(function()
-                local hrp = targetChar:FindFirstChild("HumanoidRootPart") or targetChar:FindFirstChild("realHrp")
-                if hrp then DestroyGrabLine:FireServer(hrp) end
-            end)
-            pcall(function()
-                for _, limbName in ipairs(gcNileLimbs) do
-                    local limb = targetChar:FindFirstChild(limbName)
-                    if limb then
-                        limb.CanCollide = true
-                        local rlp = limb:FindFirstChild("RagdollLimbPart")
-                        if rlp then rlp.CanCollide = true end
-                    end
-                end
-            end)
-        end
-        gcNileDestroyPlate()
-    end
-    tbl12.GCNileStop = gcNileStop
-
-    task.spawn(function()
-        while not flag11 do
-            local dt = RunService.RenderStepped:Wait()
-            if not (tbl8.AutoClicker and tbl8.GCNileEngine) then
-                if gcNileState.WasOn then
-                    gcNileState.WasOn = false
-                    gcNileStop()
-                end
-                continue
-            end
-            gcNileState.WasOn = true
-
-            local myChar, myHRP, myHum = tbl12.Char()
-            if not (myHRP and myHum and myHum.Health > 0) then continue end
-
-            local targetChar = gcNilePickTarget()
-            if not (targetChar and targetChar.Parent) then continue end
-
-            local tHRP = targetChar:FindFirstChild("HumanoidRootPart") or targetChar:FindFirstChild("realHrp")
-            local tTorso = targetChar:FindFirstChild("Torso")
-            local tHead = targetChar:FindFirstChild("Head")
-            local tHum = targetChar:FindFirstChildOfClass("Humanoid")
-            if not (tHRP and tTorso and tHead) then continue end
-
-            local po = tHead:FindFirstChild("PartOwner")
-            local owned = (po and po.Value == LocalPlayer.Name) or tbl12.IsPartOwner(tHRP)
-
-            if not owned then
-                pcall(function() SetNetworkOwner:FireServer(tHRP, tHRP.CFrame) end)
-                if tbl8.RagdollInAC then
-                    local plate = gcNileEnsurePlate(myHRP)
-                    if plate and tHum and tHum:FindFirstChild("Ragdolled") and not tHum.Ragdolled.Value then
-                        task.spawn(gcNileRagdoll, plate, targetChar)
-                    end
-                end
-                continue
-            end
-
-            local plate = tbl8.RagdollInAC and gcNileEnsurePlate(myHRP) or nil
-            if plate and tHum and tHum:FindFirstChild("Ragdolled") and not tHum.Ragdolled.Value then
-                task.spawn(gcNileRagdoll, plate, targetChar)
-            end
-
-            local sp = tonumber(tbl9.ACSpeed) or 1
-            local sm = tonumber(tbl9.ACSmooth) or 1
-            local alpha = 1 - math.exp(-(tonumber(dt) or 0.016) * 12 * sp * sm)
-
-            pcall(function()
-                tHRP.CanCollide = false
-                tHead.CanCollide = false
-                tTorso.CanCollide = false
-                for _, limbName in ipairs(gcNileLimbs) do
-                    local limb = targetChar:FindFirstChild(limbName)
-                    local rlp = limb and limb:FindFirstChild("RagdollLimbPart")
-                    if rlp then rlp.CanCollide = false end
-                end
-            end)
-
-            local bodyOffset = tbl9.AutoClickerOffset or CFrame.new(0, 0, -5)
-            local torsoRot = tbl7.ACRotation.Torso or Vector3.zero
-            local torsoTarget = myHRP.CFrame * bodyOffset * CFrame.Angles(math.rad(torsoRot.X), math.rad(torsoRot.Y), math.rad(torsoRot.Z))
-            tTorso.CFrame = tTorso.CFrame:Lerp(torsoTarget, alpha)
-            tbl12.ResetVelocity(tTorso)
-
-            for _, limbName in ipairs(gcNileLimbs) do
-                if limbName ~= "Torso" then
-                    local limb = targetChar:FindFirstChild(limbName)
-                    if limb then
-                        local rot = tbl7.ACRotation[limbName] or Vector3.zero
-                        local off = tbl7.ACOffset[limbName] or Vector3.zero
-                        local limbTarget = tTorso.CFrame * CFrame.new(off) * CFrame.Angles(math.rad(rot.X), math.rad(rot.Y), math.rad(rot.Z))
-                        limb.CFrame = limb.CFrame:Lerp(limbTarget, alpha)
-                        tbl12.ResetVelocity(limb)
-                    end
-                end
-            end
-
-            tbl12.ResetVelocity(tHRP)
-        end
-    end)
 end
 
 task.spawn(function()
@@ -7000,7 +7882,6 @@ Library:OnUnload(function()
     if tbl12.FOXHighlight then pcall(function() tbl12.FOXHighlight:Destroy() end) end
     tbl7.States["Anti Grab"] = false
     if tbl12.CloneCharacter and tbl12.CloneCharacter.Delete then pcall(tbl12.CloneCharacter.Delete) end
-    if tbl12.GCNileStop then pcall(tbl12.GCNileStop) end
     if tbl12.CleanupAutoClicker then tbl12.CleanupAutoClicker() end
     FunDance.isDancingV2 = false
     pcall(stopHipDanceV2, LocalPlayer.Character)
