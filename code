@@ -4101,8 +4101,8 @@ do
             if toggleCount ~= lastToggles then
                 lastToggles = toggleCount
                 if Library.Labels.TogglesCurrentlyOn and Library.Labels.TogglesCurrentlyOn.SetText then
-                    pcall(function() Library.Labels.TogglesCurrentlyOn:SetText("Toggles currently enabled: <b>" .. tostring(toggleCount) .. "</b>") 
-                end)
+                    pcall(function() Library.Labels.TogglesCurrentlyOn:SetText("Toggles currently enabled: <b>" .. tostring(toggleCount) .. "</b>") end)
+                end
             end
             local elapsed = math.floor(tick() - homeStart)
             if elapsed ~= lastElapsed then
