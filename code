@@ -100,58 +100,12 @@ local PacketMultipler = 50000
 local PacketInterval = 1
 local PacketText = "tanpopo"
 
-local ATTACK_TARGETS = { "CreatureBlobman", "TractorRed", "TractorGreen", "TractorOrange" }
-
 local tbl12 = {}
 local charCache = setmetatable({}, { __mode = "k" })
 
 local function GetHRH(char)
     if not char then return end
     return char:FindFirstChild("Head"), char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("realHrp"), char:FindFirstChildOfClass("Humanoid")
-end
-
-local function DestroyT(model)
-    pcall(function()
-        DestroyToyRE:FireServer(model or (toysFolder and toysFolder:FindFirstChildWhichIsA("Model")))
-    end)
-end
-
-local function NewToy(name, cf)
-    if not name or not cf then return nil end
-    local can = LocalPlayer:FindFirstChild("CanSpawnToy")
-    if can then
-        local t0 = tick()
-        while not can.Value and tick() - t0 < 3 do task.wait() end
-    end
-    local now = tick()
-    local found
-    task.spawn(function()
-        while not found and tick() - now < 1.5 do
-            pcall(function() SpawnToyRF:InvokeServer(name, cf, Vector3.zero) end)
-            task.wait(0.1)
-            if toysFolder then found = toysFolder:FindFirstChild(name) end
-        end
-    end)
-    if toysFolder then found = toysFolder:WaitForChild(name, 1.5) end
-    return found
-end
-
-local function Ownerboat(part)
-    if not part then return nil end
-    pcall(function() SetNetworkOwner:FireServer(part, part.CFrame) end)
-    local po = part:FindFirstChild("PartOwner")
-    if po and po.Value == LocalPlayer.Name then return po end
-    return nil
-end
-
-local function GetAllTargets()
-    local list = {}
-    for p, on in pairs(tbl7.SelectedPlayers) do
-        if on and typeof(p) == "Instance" and p:IsA("Player") and p.Parent == Players and p ~= LocalPlayer then
-            table.insert(list, p)
-        end
-    end
-    return list
 end
 
 function tbl12.Char(plr)
@@ -1255,113 +1209,6 @@ task.spawn(function()
     end
 end)
 
-local function startRagdollPalette()
-    task.spawn(function()
-        while tbl8.RagdollTargetEnabled and not flag11 do
-            task.wait()
-            toysFolder = Workspace:FindFirstChild(LocalPlayer.Name .. "SpawnedInToys") or toysFolder
-            local char = LocalPlayer.Character
-            local inPlot = LocalPlayer:FindFirstChild("InPlot")
-            if char and toysFolder and not (inPlot and inPlot.Value) then
-                local head, hrp, hum = GetHRH(char)
-                if head and hrp and hum and hum.Health > 0 then
-                    for _, v in ipairs(toysFolder:GetChildren()) do
-                        if v.Name == "PalletLightBrown" or v.Name == "RagdollTarget" then
-                            v.Name = "_rm"
-                            DestroyT(v)
-                        end
-                    end
-                    local pallet = NewToy("PalletLightBrown", hrp.CFrame * CFrame.new(0, 15, 20))
-                    if pallet then
-                        pallet.Name = "RagdollTarget"
-                        local soundPart = pallet:WaitForChild("SoundPart", 3)
-                        if soundPart then
-                            soundPart.CanCollide = false
-                            for _, p in ipairs(pallet:GetChildren()) do
-                                if p:IsA("BasePart") then p.Transparency = 1 end
-                            end
-                            local owned
-                            while tbl8.RagdollTargetEnabled do
-                                task.wait()
-                                owned = Ownerboat(soundPart)
-                                if not soundPart or not hrp then break end
-                                if (hrp.Position - soundPart.Position).Magnitude > 20 then break end
-                                if owned then break end
-                            end
-                            if owned and tbl8.RagdollTargetEnabled then
-                                soundPart.CanQuery = false
-                                local bp = Instance.new("BodyPosition")
-                                bp.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-                                bp.D = 100
-                                bp.Position = Vector3.new(0, 1000000, 0)
-                                bp.Parent = soundPart
-                                while tbl8.RagdollTargetEnabled and task.wait() and soundPart and soundPart.Parent do
-                                    pallet = toysFolder and toysFolder:FindFirstChild("RagdollTarget")
-                                    for _, plr in ipairs(GetAllTargets()) do
-                                        if tbl8.RagdollNow and pallet and plr.Character then
-                                            local _, root, hum2 = GetHRH(plr.Character)
-                                            if root and hum2 and hum2.Health > 0 then
-                                                soundPart.CFrame = root.CFrame
-                                                task.wait()
-                                                soundPart.CFrame = CFrame.new(0, 1000000, 0)
-                                                task.wait(0.075)
-                                            end
-                                        end
-                                    end
-                                end
-                                if pallet then DestroyT(pallet) end
-                            elseif pallet then
-                                DestroyT(pallet)
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        if toysFolder then
-            local t = toysFolder:FindFirstChild("RagdollTarget")
-            if t then DestroyT(t) end
-        end
-    end)
-end
-
-local function getCharInfo()
-    local char = LocalPlayer.Character
-    if not char then return end
-    return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
-end
-
-local function smartFastSitOnce(model)
-    local _, hrp, hum = getCharInfo()
-    if not (hrp and hum) then return end
-    local seat = model:FindFirstChild("VehicleSeat", true)
-    if seat and not seat:FindFirstChild("SeatWeld") then
-        pcall(function() seat:Sit(hum) end)
-        local n = 0
-        while true do
-            task.wait(0.01)
-            n = n + 1
-            if seat:FindFirstChild("SeatWeld") or n > 10 then break end
-        end
-        if seat:FindFirstChild("SeatWeld") then
-            hum:ChangeState(Enum.HumanoidStateType.Jumping)
-        end
-        task.wait(0.5)
-    end
-end
-
-local function smartFastSitAllThenReturn(root)
-    local list = {}
-    for _, d in pairs(root:GetDescendants()) do
-        if d:IsA("Model") and table.find(ATTACK_TARGETS, d.Name) then
-            table.insert(list, d)
-        end
-    end
-    for _, m in ipairs(list) do
-        smartFastSitOnce(m)
-    end
-end
-
 task.spawn(function()
     while task.wait(0.5) do
         if flag11 then return end
@@ -2203,7 +2050,6 @@ local function applyCustomHole(hole)
     hole.CFrame = lockedCF
     hole.AssemblyLinearVelocity = Vector3.zero
     hole.AssemblyAngularVelocity = Vector3.zero
-
     model.Name = "CustomHoleModel"
     model.Parent = Workspace
 
@@ -2456,7 +2302,6 @@ local function spawnBHPreview(inputName)
     name, id, scale, yOff = resolveBHSelection()
     local model = loadBHAsset(id)
     if not model then
-        Library:Notify({ Title = "FTAP", Description = "Preview failed to load asset", Time = 3 })
         return
     end
     model.Name = "BHPreviewModel"
@@ -2501,7 +2346,6 @@ local function spawnBHPreview(inputName)
             model.CFrame = base * CFrame.Angles(0, math.rad(angle), 0)
         end
     end)
-    Library:Notify({ Title = "FTAP", Description = "Preview: " .. tostring(name), Time = 2 })
 end
 
 function tbl12.FormatPlayer(arg, arg2, arg3)
@@ -2557,7 +2401,6 @@ tbl9.NotifVolume = 1
 tbl9.KickNotifSound = "Random"
 tbl9.LeaveNotifSound = "Random"
 local _notifLastSound = nil
-local leftListCache = {}
 
 local function playNotifSound(kind)
     if not tbl8.NotifSoundEnabled then return end
@@ -2591,11 +2434,6 @@ local function fn18(desc, title, soundId, time)
     if flag11 then return end
     if not tbl7.NotificationSettings.Enabled then return end
     playNotifSound(title)
-    Library:Notify({
-        Title = title or "FTAP",
-        Description = desc,
-        Time = time or 5,
-    })
 end
 
 function tbl12.NotifyEvent(eventName, vars, title)
@@ -2621,17 +2459,6 @@ end
 
 tbl7.KickLogsById = tbl7.KickLogsById or {}
 
-local function kickNotifyName(plr)
-    local ok, name = pcall(function()
-        if tbl12.FormatPlayer then
-            return tbl12.FormatPlayer(plr)
-        end
-        return string.format("%s (@%s)", plr.DisplayName, plr.Name)
-    end)
-    if ok and name then return name end
-    return plr and plr.Name or "???"
-end
-
 function tbl12.NotifyKick(plr)
     if not plr then return end
     if not tbl7.NotificationSettings or not tbl7.NotificationSettings.Enabled then return end
@@ -2644,14 +2471,6 @@ function tbl12.NotifyKick(plr)
     end
     tbl7.KickLogsById[uid] = os.clock()
     tbl7.KickLogs[plr] = true
-    local name = kickNotifyName(plr)
-    pcall(function()
-        Library:Notify({
-            Title = "Player Kicked",
-            Description = name .. " has been kicked.",
-            Time = 5,
-        })
-    end)
     pcall(playNotifSound, "kick")
 end
 
@@ -2750,7 +2569,6 @@ function tbl12.RunBarrierBreak()
         local ok, result = pcall(function()
             if tbl12.IsBarrierBroken() then
                 if barrier_flag12 then
-                    Library:Notify({ Title = "FTAP", Description = "Barrier is already broken!", Time = 5 })
                     if Toggles and Toggles.DeleteBarriers then
                         pcall(function() Toggles.DeleteBarriers:SetValue(true) end)
                     else
@@ -2856,7 +2674,6 @@ function tbl12.RunBarrierBreak()
                                                 task.wait(1)
 
                                                 if barrier_flag12 and tbl12.IsBarrierBroken() then
-                                                    Library:Notify({ Title = "FTAP", Description = "Barrier has been broken!", Time = 5 })
                                                     if Toggles and Toggles.DeleteBarriers then
                                                         pcall(function() Toggles.DeleteBarriers:SetValue(true) end)
                                                     else
@@ -3110,14 +2927,12 @@ function startAntiKick(toolKey)
     KickCfg.antiKickToolName = toolKey
 
     if not StickyPartEvent or not SpawnToyRF then
-        Library:Notify({ Title = "Anti Kick", Description = "Remote not found", Time = 3 })
         shurikenAntiKickActive = false
         return
     end
 
     local cfg = TOOL_CONFIGS[toolKey]
     if not cfg then
-        Library:Notify({ Title = "Anti Kick", Description = "Tool config not found", Time = 3 })
         shurikenAntiKickActive = false
         return
     end
@@ -3566,30 +3381,6 @@ local function All_stopLineLag()
     AllTabState.lineLagEnabled = false
 end
 
-local function All_startLineLag_Rag()
-    if AllTabState.lineLagEnabled then return end
-    AllTabState.lineLagEnabled = true
-    AllTabState.lineLagThread = task.spawn(function()
-        local createLine = CreateGrabLine
-        if not createLine then return end
-        while AllTabState.lineLagEnabled and not flag11 do
-            local target = Workspace:FindFirstChild("SpawnLocation")
-                or Workspace:FindFirstChild("Spawn")
-                or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart"))
-            if target then
-                for i = 1, 10 do
-                    local randomX = math.random(-1e9, 1e9)
-                    local randomZ = math.random(-1e9, 1e9)
-                    pcall(function()
-                        createLine:FireServer(target, CFrame.new(randomX, 0, randomZ))
-                    end)
-                end
-            end
-            task.wait(0.05)
-        end
-    end)
-end
-
 function tbl12.DestroyServer()
     task.spawn(function()
         local height = (AllTabState.destroyHeight == "Heaven") and 35 or 5
@@ -3602,7 +3393,6 @@ function tbl12.DestroyServer()
         end
         if #players == 0 then
             All_stopLineLag()
-            Library:Notify({ Title = "Destroy", Description = "No target players", Time = 3 })
             return
         end
 
@@ -3662,7 +3452,6 @@ function tbl12.DestroyServer()
             task.wait(0.3)
         end
 
-        Library:Notify({ Title = "Destroy", Description = "Done! Lag continues.", Time = 2 })
     end)
 end
 
@@ -3822,7 +3611,6 @@ end
 
 
 local NETWORK_PER_FRAME = 100
-local MIN_KILL_TIME = 0.01
 local NETWORK_DISTANCE = 80
 
 local Struggle = nil
@@ -4116,7 +3904,6 @@ function tbl12.StartLoopKill()
         end
     end)
     LK_StartOwnership()
-    Library:Notify({ Title = "Loop Kill", Description = "Started (100 grab/frame · 80 studs)", Time = 2 })
 end
 
 function tbl12.StopLoopKill()
@@ -4138,7 +3925,6 @@ function tbl12.StopLoopKill()
             end)
         end
     end
-    Library:Notify({ Title = "Loop Kill", Description = "Stopped", Time = 2 })
 end
 
 local _oldGrab = tbl12.Grab
@@ -4170,6 +3956,7 @@ local Window = Library:CreateWindow({
     Center = true,
     AutoShow = true,
     Resizable = true,
+    ToggleKeybind = Enum.KeyCode.C,
 })
 
 task.spawn(function()
@@ -4314,8 +4101,8 @@ do
             if toggleCount ~= lastToggles then
                 lastToggles = toggleCount
                 if Library.Labels.TogglesCurrentlyOn and Library.Labels.TogglesCurrentlyOn.SetText then
-                    pcall(function() Library.Labels.TogglesCurrentlyOn:SetText("Toggles currently enabled: <b>" .. tostring(toggleCount) .. "</b>") end)
-                end
+                    pcall(function() Library.Labels.TogglesCurrentlyOn:SetText("Toggles currently enabled: <b>" .. tostring(toggleCount) .. "</b>") 
+                end)
             end
             local elapsed = math.floor(tick() - homeStart)
             if elapsed ~= lastElapsed then
@@ -4430,7 +4217,6 @@ do
             local plr = Players:FindFirstChild(target.Parent.Name)
             if not plr then return end
             if tbl12.IsProtectedPlayer(plr) then
-                Library:Notify({ Title = "FTAP", Description = "This player has immunity.", Time = 3 })
                 return
             end
             if dd and dd.SetValue then
@@ -4444,11 +4230,8 @@ do
                         had = true
                     end
                 end
-                if had then
-                    Library:Notify({ Title = "FTAP", Description = "Deselected " .. plr.Name .. " in Target!", Time = 3 })
-                else
+                if not had then
                     current[plr] = true
-                    Library:Notify({ Title = "FTAP", Description = "Selected " .. plr.Name .. " in Target!", Time = 3 })
                 end
                 dd:SetValue(current)
             end
@@ -5034,13 +4817,11 @@ do
             local nameOpt = Options.GCCustomPoseName
             local name = tostring(nameOpt and nameOpt.Value or ""):gsub("^%s+", ""):gsub("%s+$", "")
             if name == "" then
-                Library:Notify({ Title = "Grab Control", Description = "Enter a pose name first", Time = 2 })
                 return
             end
             tbl9.CustomACPoses[name] = gcBuildPoseFromSliders()
             gcSavePosesToDisk()
             gcRefreshCustomDropdown()
-            Library:Notify({ Title = "Grab Control", Description = "Pose saved: " .. name, Time = 2 })
         end,
     })
     gcPosTab:AddButton({
@@ -5052,7 +4833,6 @@ do
                 tbl9.CustomACPoses[name] = nil
                 gcSavePosesToDisk()
                 gcRefreshCustomDropdown()
-                Library:Notify({ Title = "Grab Control", Description = "Pose deleted: " .. tostring(name), Time = 2 })
             end
         end,
     })
@@ -5152,10 +4932,8 @@ do
         Default = "None",
         Callback = function()
             if lagger then
-                Library:Notify({ Title = "FTAP", Description = "Line Lag Off", Time = 1.5 })
                 if Toggles.LagServer then Toggles.LagServer:SetValue(false) end
             else
-                Library:Notify({ Title = "FTAP", Description = "Line Lag On", Time = 1.5 })
                 if Toggles.LagServer then Toggles.LagServer:SetValue(true) end
             end
         end,
@@ -5272,10 +5050,8 @@ do
         Default = "None",
         Callback = function()
             if PacketLagg then
-                Library:Notify({ Title = "FTAP", Description = "Packet Lag Off", Time = 1.5 })
                 if Toggles.PacketLag then Toggles.PacketLag:SetValue(false) end
             else
-                Library:Notify({ Title = "FTAP", Description = "Packet Lag On", Time = 1.5 })
                 if Toggles.PacketLag then Toggles.PacketLag:SetValue(true) end
             end
         end,
@@ -5307,7 +5083,6 @@ do
             task.spawn(function()
                 local DataEvents = ReplicatedStorage:FindFirstChild("DataEvents")
                 if not DataEvents then
-                    Library:Notify({ Title = "Krush", Description = "DataEvents missing", Time = 3 })
                     krushRunning = false
                     return
                 end
@@ -5324,7 +5099,6 @@ do
                         end
                     end
                 end
-                Library:Notify({ Title = "Krush", Description = "Done", Time = 3 })
                 krushRunning = false
             end)
         end,
@@ -5491,7 +5265,6 @@ do
         end
     end)
 
-    local WhoSatOnMyGucci = nil
     local GucciRoot = nil
     local GucciHead = nil
 
@@ -5736,7 +5509,6 @@ do
                     end
                 end
             elseif tbl8.GucciAntiGrab then
-                Library:Notify({ Title = "FTAP", Description = "Train Deleted, Gucci Off", Time = 1.5 })
                 if Toggles.GucciAntiGrabToggle then
                     Toggles.GucciAntiGrabToggle:SetValue(false)
                 end
@@ -5758,18 +5530,6 @@ do
                     local v30 = Gucci()
 
                     if v30 and v28 then
-                        WhoSatOnMyGucci = v30:GetPropertyChangedSignal("Occupant"):Connect(function()
-                            if v30 and v30.Parent and v30.Occupant and v30.Occupant.Parent and Players:FindFirstChild(v30.Occupant.Parent.Name) then
-                                local v31 = Players:FindFirstChild(v30.Occupant.Parent.Name)
-
-                                Library:Notify({
-                                    Title = "FTAP",
-                                    Description = v31.DisplayName .. " [" .. v31.Name .. "] Broke Your Gucci",
-                                    Time = 3,
-                                })
-                            end
-                        end)
-
                         pcall(function()
                             RagdollRemote:FireServer(v28, 0.1)
                         end)
@@ -5778,9 +5538,6 @@ do
                             task.wait()
                         end
 
-                        if WhoSatOnMyGucci then
-                            WhoSatOnMyGucci:Disconnect()
-                        end
                     end
 
                     GucciDestroy()
@@ -5814,10 +5571,8 @@ do
         Callback = function(Value)
             if Value then
                 startAntiKick(KickCfg.antiKickToolName)
-                Library:Notify({ Title = "Anti Kick", Description = "Enabled: " .. tostring(KickCfg.antiKickToolName), Time = 2 })
             else
                 stopAntiKick()
-                Library:Notify({ Title = "Anti Kick", Description = "Disabled", Time = 2 })
             end
         end,
     })
@@ -5862,10 +5617,8 @@ do
         Callback = function(Value)
             if Value then
                 AI_startAntiInput()
-                Library:Notify({ Title = "Anti-Input", Description = "Enabled: " .. AIConfig.targetToyJP, Time = 3 })
             else
                 AI_stopAntiInput()
-                Library:Notify({ Title = "Anti-Input", Description = "Disabled", Time = 3 })
             end
         end,
     })
@@ -5873,7 +5626,6 @@ do
         Text = "Delete Current Item",
         Func = function()
             AI_destroyExistingToy()
-            Library:Notify({ Title = "Anti-Input", Description = "Item deleted", Time = 2 })
         end,
     })
 
@@ -6021,11 +5773,6 @@ do
                 if barrierStatusLabel and barrierStatusLabel.SetText then
                     pcall(function() barrierStatusLabel:SetText(text) end)
                 end
-                Library:Notify({
-                    Title = "<b>FTAP</b>",
-                    Description = broken and "Barrier is broken" or "Barrier is active",
-                    Time = 3,
-                })
             end)
         end,
     })
@@ -6201,7 +5948,6 @@ do
                     return require(LocalPlayer.PlayerScripts:WaitForChild("RaycastModule"))
                 end)
                 if not ok or type(mod) ~= "table" or type(mod.RaycastFromCam) ~= "function" then
-                    Library:Notify({ Title = "FOX", Description = "RaycastModule not found", Time = 3 })
                     if Toggles.FOXAimbot then
                         Toggles.FOXAimbot:SetValue(false)
                     end
@@ -6232,10 +5978,8 @@ do
                     end
                     return foxOld(p1, p2)
                 end
-                Library:Notify({ Title = "FOX", Description = "Enabled", Time = 2 })
             else
                 foxRestore()
-                Library:Notify({ Title = "FOX", Description = "Disabled", Time = 2 })
             end
         end,
     })
@@ -6305,9 +6049,6 @@ do
                 pcall(function()
                     loadstring(game:HttpGet("https://pastefy.app/b3zjtoiy/raw"))()
                 end)
-                Library:Notify({ Title = "Pallets", Description = "Anti Fall enabled", Time = 2 })
-            else
-                Library:Notify({ Title = "Pallets", Description = "Anti Fall disabled (rejoin to fully reset)", Time = 3 })
             end
         end,
     })
@@ -6403,12 +6144,6 @@ for k in pairs(tbl7.NotificationSettings.Events) do
     tbl7.NotificationSettings.Events[k] = true
 end
 print("FTAP loaded")
-
-local AntiKickItemMap = {
-    ["Japanese Lantern"] = "JapaneseLantern",
-    ["Spray Can"] = "SprayCanWD",
-    ["Spooky Candle"] = "SpookyCandle1",
-}
 
 local AntiKickToolDisplay = {
     "ToolPickaxe",
