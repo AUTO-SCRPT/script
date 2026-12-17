@@ -3023,100 +3023,6 @@ function stopAntiKick()
     ClearAntiKickTools()
 end
 
-local TestAKState = {
-    Enabled = false,
-    Place = "On Right Side",
-}
-local TestAKPlaceOffsets = {
-    ["On Player"] = { X = 0, Z = 0 },
-    ["On Back"] = { X = 0, Z = -1.5 },
-    ["On Left Side"] = { X = -1.2, Z = 0 },
-    ["On Right Side"] = { X = 1.2, Z = 0 },
-}
-
-local function TestAKClear()
-    local inv = Workspace:FindFirstChild(LocalPlayer.Name .. "SpawnedInToys")
-    if not inv then return end
-    for _, v in pairs(inv:GetChildren()) do
-        if v.Name == "TestAK" then
-            RestoreSticky(v)
-            pcall(function() DestroyToyRE:FireServer(v) end)
-        end
-    end
-end
-
-local function TestAKSpawn(name)
-    local canSpawn = LocalPlayer:FindFirstChild("CanSpawnToy")
-    if canSpawn then
-        local t = tick()
-        while not canSpawn.Value do
-            if not TestAKState.Enabled or tick() - t > 5 then return nil end
-            task.wait(0.1)
-        end
-    end
-    local currentHRP = AK_getHRP()
-    if currentHRP and SpawnToyRF then
-        task.spawn(function()
-            pcall(function()
-                SpawnToyRF:InvokeServer(name, currentHRP.CFrame * CFrame.new(0, 2, 2), Vector3.zero)
-            end)
-        end)
-    end
-    local boolik, house = AK_CheckForHome()
-    local inv = Workspace:FindFirstChild(LocalPlayer.Name .. "SpawnedInToys")
-    local plotItems = Workspace:FindFirstChild("PlotItems")
-    local pip = plotItems and plotItems:FindFirstChild("PlayersInPlots")
-    if boolik and house then
-        return house:WaitForChild(name, 2)
-    elseif (not pip or not pip:FindFirstChild(LocalPlayer.Name)) and inv then
-        return inv:WaitForChild(name, 2)
-    end
-    return nil
-end
-
-local function TestAKCfgForPlace()
-    local off = TestAKPlaceOffsets[TestAKState.Place] or TestAKPlaceOffsets["On Player"]
-    local cfg = {}
-    for k, v in pairs(TOOL_CONFIGS.NinjaKatana) do cfg[k] = v end
-    cfg.POS_X = (cfg.POS_X or 0) + off.X
-    cfg.POS_Z = (cfg.POS_Z or 0) + off.Z
-    return cfg
-end
-
-task.spawn(function()
-    while task.wait(0.1) do
-        if flag11 then break end
-        if TestAKState.Enabled then
-            local char = LocalPlayer.Character
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            local root = char and char:FindFirstChild("HumanoidRootPart")
-            if char and hum and hum.Health > 0 and root and SpawnToyRF then
-                local inv = Workspace:FindFirstChild(LocalPlayer.Name .. "SpawnedInToys")
-                local tool = inv and inv:FindFirstChild("TestAK")
-                if not tool then
-                    local boolik, house = AK_CheckForHome()
-                    tool = boolik and house and house:FindFirstChild("TestAK")
-                end
-                if not tool then
-                    tool = TestAKSpawn("NinjaKatana")
-                    if tool then tool.Name = "TestAK" end
-                end
-                if tool and tool:FindFirstChild("StickyPart") then
-                    local sp = tool.StickyPart
-                    local isWelded = sp:FindFirstChild("StickyWeld") and sp.StickyWeld.Part1 ~= nil
-                    if not isWelded then
-                        StickTool(tool, TestAKCfgForPlace(), "TESTAK")
-                        task.wait(0.15)
-                    end
-                    if root and (root.Position - sp.Position).Magnitude >= 20 then
-                        TestAKClear()
-                    end
-                end
-            end
-        end
-    end
-end)
-
 task.spawn(function()
     while task.wait() do
         if flag11 then break end
@@ -4101,7 +4007,6 @@ local Tabs = {
     Fun = Window:AddTab("Fun", "smile"),
     Lag = Window:AddTab("Lag", "activity"),
     Anti = Window:AddTab("Anti", "shield"),
-    TestAK = Window:AddTab("Test Anti Kick", "flask-conical"),
     GrabControl = Window:AddTab("Grab Control", "hand"),
     Pallets = Window:AddTab("Pallets", "package"),
     FOX = Window:AddTab("FOX", "crosshair"),
@@ -4360,7 +4265,7 @@ do
         Text = "Loop Apply Method Server",
         Default = false,
         Tooltip = "Keeps applying selected methods to all players",
-        Callback = function(v) 
+        Callback = function(v)
             tbl8.LoopApplyMethodTServer = v
             tbl7.MethodQueue.LoopTokens["LoopApplyMethodTServer"] = (tbl7.MethodQueue.LoopTokens["LoopApplyMethodTServer"] or 0) + 1
             tbl7.MethodQueue.Cancel("LoopApplyMethodTServer")
@@ -5309,10 +5214,7 @@ do
             end
             if not (hum.Parent and torso.Parent) then
                 tbl7.States["Anti Grab"] = false
-                hum.AutoRotate = true
-                connection:Disconnect()
-                return
-            end
+                hum.AutoRotate = true            end
             local moveDirection = hum.MoveDirection
             if moveDirection.Magnitude > 0 then
                 position = position + moveDirection * 16 * deltaTime
@@ -5678,32 +5580,6 @@ do
         Tooltip = "Look unchanged · rainbow highlight only",
         Callback = function(v)
             tbl12.SetAntiKickESP(v)
-        end,
-    })
-
-    local tak = Tabs.TestAK:AddLeftGroupbox("Katana Side")
-    tak:AddDropdown("TestAKPlace", {
-        Text = "Attach Place",
-        Values = { "On Player", "On Back", "On Left Side", "On Right Side" },
-        Default = "On Right Side",
-        Tooltip = "Where the katana sticks on your character",
-        Callback = function(v)
-            if type(v) == "string" then
-                TestAKState.Place = v
-                if TestAKState.Enabled then
-                    TestAKClear()
-                end
-            end
-        end,
-    })
-    tak:AddToggle("TestAKToggle", {
-        Text = "Katana Side (Test)",
-        Default = false,
-        Callback = function(Value)
-            TestAKState.Enabled = Value
-            if not Value then
-                TestAKClear()
-            end
         end,
     })
 
