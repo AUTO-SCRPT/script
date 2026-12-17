@@ -4217,6 +4217,7 @@ task.spawn(function()
 end)
 
 local Tabs = {
+    Home = Window:AddTab("Home", "house"),
     Target = Window:AddTab("Tergit", "circle-dot"),
     Fun = Window:AddTab("Fun", "smile"),
     Lag = Window:AddTab("Lag", "activity"),
@@ -4227,6 +4228,127 @@ local Tabs = {
     Misc = Window:AddTab("Misc", "settings-2"),
 }
 
+do
+    local Greetings = Tabs.Home:AddLeftGroupbox("Greetings", "chess-queen")
+    local thumbnail = string.format("rbxthumb://type=AvatarBust&id=%d&w=180&h=180", LocalPlayer.UserId)
+    local avatar
+    pcall(function()
+        avatar = Greetings:AddImage("MyIcon", {
+            Image = thumbnail,
+            Height = 180,
+            Color = Color3.new(1, 1, 1),
+            Transparency = 0,
+            BackgroundTransparency = 1,
+            ScaleType = Enum.ScaleType.Fit,
+        })
+    end)
+
+    task.spawn(function()
+        local holder = avatar and avatar.Holder
+        local image = holder and holder:FindFirstChildWhichIsA("ImageLabel", true)
+        if not image then return end
+        for attempt = 1, 6 do
+            if flag11 or avatar.Destroyed or not image.Parent then return end
+            local ok, content, ready = pcall(function()
+                return Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.AvatarBust, Enum.ThumbnailSize.Size180x180)
+            end)
+            if flag11 or avatar.Destroyed or not image.Parent then return end
+            if ok and ready and type(content) == "string" and content ~= "" then
+                image.Image = content
+                image.ImageColor3 = Color3.new(1, 1, 1)
+                image.ImageTransparency = 0
+                image.ImageRectOffset = Vector2.zero
+                image.ImageRectSize = Vector2.zero
+                avatar.Image = content
+            end
+            task.wait(math.min(attempt * 0.5, 2))
+            if flag11 or avatar.Destroyed or not image.Parent then return end
+            if image.IsLoaded then return end
+        end
+        if not flag11 and image.Parent then
+            image.Image = thumbnail
+            avatar.Image = thumbnail
+        end
+    end)
+
+    local homeHour = tonumber(os.date("%H")) or 12
+    local homeGreeting = "Night"
+    if homeHour >= 5 and homeHour < 12 then
+        homeGreeting = "Morning"
+    elseif homeHour >= 12 and homeHour < 17 then
+        homeGreeting = "Afternoon"
+    elseif homeHour >= 17 and homeHour < 21 then
+        homeGreeting = "Evening"
+    end
+    Greetings:AddLabel({ Text = ("%s, <b>%s</b>"):format(homeGreeting, LocalPlayer.DisplayName), DoesWrap = true })
+    Greetings:AddDivider()
+    Greetings:AddLabel({ Text = "Welcome to <b><font color=\"#fffb00\">ＦＴＡＰ</font></b>", DoesWrap = true })
+
+    local Statistics = Tabs.Home:AddRightGroupbox("Statistics", "chart-no-axes-combined")
+    Statistics:AddLabel("CurrentTime", { Text = "Current time: 00:00", DoesWrap = true })
+    Statistics:AddLabel("VerLabel", { Text = "Current script version: <b>v2</b>", DoesWrap = true })
+    Statistics:AddLabel("TogglesCurrentlyOn", { Text = "Toggles currently enabled: 0", DoesWrap = true })
+    Statistics:AddDivider("Server Statistics")
+    Statistics:AddLabel("Game name: <b>Fling Things and People</b>")
+    Statistics:AddLabel("SpentTime", { Text = "Elapsed time: 0 seconds", DoesWrap = true })
+    Statistics:AddLabel("LabelHi", { Text = "Kicked players: 0", DoesWrap = true })
+
+    local ScriptBox = Tabs.Home:AddRightGroupbox("Script", "scroll")
+    ScriptBox:AddButton({
+        Text = "Unload Script",
+        DoubleClick = true,
+        Func = function()
+            Library:Unload()
+        end,
+    })
+
+    local homeStart = tick()
+    task.spawn(function()
+        local lastTime = nil
+        local lastToggles = nil
+        local lastElapsed = nil
+        local lastKicks = nil
+        while task.wait(0.5) do
+            if flag11 then break end
+            local nowClock = os.date("%H:%M")
+            if nowClock ~= lastTime then
+                lastTime = nowClock
+                if Library.Labels.CurrentTime and Library.Labels.CurrentTime.SetText then
+                    pcall(function() Library.Labels.CurrentTime:SetText("Current time: <b>" .. nowClock .. "</b>") end)
+                end
+            end
+            local toggleCount = 0
+            for _, t in pairs(Library.Toggles) do
+                if type(t) == "table" and t.Value == true then
+                    toggleCount = toggleCount + 1
+                end
+            end
+            if toggleCount ~= lastToggles then
+                lastToggles = toggleCount
+                if Library.Labels.TogglesCurrentlyOn and Library.Labels.TogglesCurrentlyOn.SetText then
+                    pcall(function() Library.Labels.TogglesCurrentlyOn:SetText("Toggles currently enabled: <b>" .. tostring(toggleCount) .. "</b>") end)
+                end
+            end
+            local elapsed = math.floor(tick() - homeStart)
+            if elapsed ~= lastElapsed then
+                lastElapsed = elapsed
+                if Library.Labels.SpentTime and Library.Labels.SpentTime.SetText then
+                    pcall(function() Library.Labels.SpentTime:SetText("Elapsed time: <b>" .. tostring(elapsed) .. " seconds</b>") end)
+                end
+            end
+            local kickCount = 0
+            for _ in pairs(tbl7.KickLogs) do
+                kickCount = kickCount + 1
+            end
+            if kickCount ~= lastKicks then
+                lastKicks = kickCount
+                if Library.Labels.LabelHi and Library.Labels.LabelHi.SetText then
+                    pcall(function() Library.Labels.LabelHi:SetText("Kicked players: <b>" .. tostring(kickCount) .. "</b>") end)
+                end
+            end
+        end
+    end)
+end
 
 function tbl12.FormatPlayer(arg, arg2, arg3)
     local plr
@@ -4696,273 +4818,6 @@ do
 end
 
 do
-    local CC = {
-        Clone = nil,
-        Joints = {},
-        OrigC0 = {},
-        BaseCFrame = nil,
-        MoveConn = nil,
-        MoveTarget = nil,
-        LastMoveTarget = nil,
-        LastRot = {},
-        LastSig = nil,
-        PoseActive = false,
-        Config = { PosX = 0, PosY = 0, PosZ = 0, RotY = 0, Scale = 1 },
-    }
-
-    local jointPartNames = {
-        Head = "Head",
-        LeftArm = "Left Arm",
-        RightArm = "Right Arm",
-        LeftLeg = "Left Leg",
-        RightLeg = "Right Leg",
-    }
-
-    local function ccNotify(text)
-        Library:Notify({ Title = "Grab Control", Description = text, Time = 2 })
-    end
-
-    local function ccStopMove()
-        if CC.MoveConn then
-            pcall(function() CC.MoveConn:Disconnect() end)
-            CC.MoveConn = nil
-        end
-        CC.MoveTarget = nil
-    end
-
-    local function ccStartMove(root, target)
-        if CC.MoveConn then
-            pcall(function() CC.MoveConn:Disconnect() end)
-            CC.MoveConn = nil
-        end
-        CC.MoveTarget = target
-        local t0 = tick()
-        CC.MoveConn = RunService.Heartbeat:Connect(function(dt)
-            local clone = CC.Clone
-            if not clone or not clone.Parent or not root or not root.Parent or not CC.MoveTarget then
-                ccStopMove()
-                return
-            end
-            local alpha = 1 - math.exp(-(tonumber(dt) or 0.016) * 12)
-            root.CFrame = root.CFrame:Lerp(CC.MoveTarget, alpha)
-            tbl12.ResetVelocity(root)
-            if (root.Position - CC.MoveTarget.Position).Magnitude < 0.05 or tick() - t0 > 1.2 then
-                root.CFrame = CC.MoveTarget
-                tbl12.ResetVelocity(root)
-                ccStopMove()
-            end
-        end)
-    end
-
-    local function ccRootTarget()
-        local cfg = CC.Config
-        local off = tbl9.AutoClickerOffset or CFrame.new(0, 0, -5)
-        local torsoRot = tbl7.ACRotation.Torso or Vector3.zero
-        return CC.BaseCFrame
-            * CFrame.new((tonumber(cfg.PosX) or 0) + off.X, (tonumber(cfg.PosY) or 0) + off.Y, (tonumber(cfg.PosZ) or 0) + off.Z)
-            * CFrame.Angles(0, math.rad(tonumber(cfg.RotY) or 0), 0)
-            * CFrame.Angles(math.rad(torsoRot.X), math.rad(torsoRot.Y), math.rad(torsoRot.Z))
-    end
-
-    local function ccApplyAll()
-        local clone = CC.Clone
-        if not clone or not clone.Parent or not CC.BaseCFrame then return end
-        local root = clone:FindFirstChild("HumanoidRootPart") or clone:FindFirstChild("realHrp")
-        if not root then return end
-        local cfg = CC.Config
-        local off = tbl9.AutoClickerOffset or CFrame.new(0, 0, -5)
-        local torsoRot = tbl7.ACRotation.Torso or Vector3.zero
-        local sig = tostring(cfg.PosX) .. "|" .. tostring(cfg.PosY) .. "|" .. tostring(cfg.PosZ)
-            .. "|" .. tostring(cfg.RotY) .. "|" .. tostring(cfg.Scale)
-            .. "|" .. tostring(off.X) .. "|" .. tostring(off.Y) .. "|" .. tostring(off.Z)
-            .. "|" .. tostring(torsoRot)
-            .. "|" .. tostring(math.floor((CC.BaseCFrame and CC.BaseCFrame.Position or Vector3.zero).X * 10) / 10)
-            .. "|" .. tostring(math.floor((CC.BaseCFrame and CC.BaseCFrame.Position or Vector3.zero).Y * 10) / 10)
-            .. "|" .. tostring(math.floor((CC.BaseCFrame and CC.BaseCFrame.Position or Vector3.zero).Z * 10) / 10)
-        pcall(function()
-            clone:ScaleTo(tonumber(cfg.Scale) or 1)
-        end)
-        local target = ccRootTarget()
-        if root.Anchored then
-            pcall(function() root.CFrame = target end)
-        elseif CC.LastSig ~= sig then
-            CC.LastSig = sig
-            ccStartMove(root, target)
-        end
-    end
-
-    local function ccApplyACRotation()
-        local rot = tbl7.ACRotation
-        for key, motor in pairs(CC.Joints) do
-            local orig = CC.OrigC0[key]
-            if motor.Parent and orig then
-                local v = rot[jointPartNames[key]] or Vector3.zero
-                local last = CC.LastRot[key]
-                if last ~= v then
-                    CC.LastRot[key] = v
-                    pcall(function()
-                        motor.C0 = orig * CFrame.Angles(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
-                    end)
-                end
-            end
-        end
-    end
-
-    local function ccResetMotors()
-        for key, motor in pairs(CC.Joints) do
-            local orig = CC.OrigC0[key]
-            if motor.Parent and orig then
-                pcall(function() motor.C0 = orig end)
-            end
-        end
-        CC.LastRot = {}
-    end
-
-    local function ccDeleteClone()
-        ccStopMove()
-        if CC.Clone then
-            local clone = CC.Clone
-            pcall(function() DestroyToyRE:FireServer(clone) end)
-            pcall(function() clone:Destroy() end)
-            CC.Clone = nil
-        end
-        CC.Joints = {}
-        CC.OrigC0 = {}
-        CC.BaseCFrame = nil
-        CC.LastMoveTarget = nil
-        CC.LastRot = {}
-        CC.LastSig = nil
-        CC.PoseActive = false
-    end
-
-    local function ccCreateClone()
-        ccDeleteClone()
-        local char = LocalPlayer.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("realHrp"))
-        if not (char and root and hum and hum.Health > 0) then
-            ccNotify("No living character to clone")
-            return
-        end
-        if not toysFolder then
-            ccNotify("Toys folder not found")
-            return
-        end
-        local can = LocalPlayer:FindFirstChild("CanSpawnToy")
-        if can then
-            local t0 = tick()
-            while not can.Value and tick() - t0 < 3 do
-                task.wait()
-            end
-        end
-        local spawnCF = root.CFrame * CFrame.new(0, 0, -5)
-        pcall(function()
-            SpawnToyRF:InvokeServer("YouDecoy", spawnCF, Vector3.zero)
-        end)
-        local clone = toysFolder:WaitForChild("YouDecoy", 2)
-        if not clone then
-            ccNotify("YouDecoy did not spawn (locked or missing)")
-            return
-        end
-        local croot = clone:FindFirstChild("HumanoidRootPart") or clone:FindFirstChild("realHrp")
-        local torso = clone:FindFirstChild("Torso")
-        if not (croot and torso) then
-            pcall(function() DestroyToyRE:FireServer(clone) end)
-            ccNotify("Rig not found in clone")
-            return
-        end
-        pcall(function()
-            SetNetworkOwner:FireServer(croot, croot.CFrame)
-        end)
-        for _, motor in ipairs(torso:GetChildren()) do
-            if motor:IsA("Motor6D") and motor.Part1 then
-                local key
-                for k, partName in pairs(jointPartNames) do
-                    if motor.Part1.Name == partName then
-                        key = k
-                        break
-                    end
-                end
-                if key and not CC.Joints[key] then
-                    CC.Joints[key] = motor
-                    CC.OrigC0[key] = motor.C0
-                end
-            end
-        end
-        CC.Clone = clone
-        CC.BaseCFrame = spawnCF
-        CC.Config = { PosX = 0, PosY = 0, PosZ = 0, RotY = 0, Scale = 1 }
-        if tbl12.GCSyncCloneSliders then tbl12.GCSyncCloneSliders() end
-        ccNotify("Clone created (YouDecoy)")
-    end
-
-    tbl12.CloneCharacter = {
-        Config = CC.Config,
-        Create = ccCreateClone,
-        Delete = ccDeleteClone,
-        Apply = ccApplyAll,
-        ApplyRotation = ccApplyACRotation,
-        ResetMotors = ccResetMotors,
-    }
-
-    tbl8.ACPoseOnClone = false
-
-    task.spawn(function()
-        while not flag11 do
-            task.wait()
-            if tbl8.AutoClicker and tbl8.ACPoseOnClone and CC.Clone and CC.Clone.Parent then
-                CC.PoseActive = true
-                local _, myRoot = tbl12.Char()
-                if myRoot then
-                    CC.BaseCFrame = myRoot.CFrame
-                end
-                local croot = CC.Clone:FindFirstChild("HumanoidRootPart") or CC.Clone:FindFirstChild("realHrp")
-                if croot and not tbl12.IsPartOwner(croot) then
-                    pcall(function() SetNetworkOwner:FireServer(croot, croot.CFrame) end)
-                end
-                for _, limbName in ipairs({ "Torso", "Head", "Right Arm", "Left Arm", "Right Leg", "Left Leg" }) do
-                    local limb = CC.Clone:FindFirstChild(limbName)
-                    if limb and limb.CanCollide then
-                        limb.CanCollide = false
-                        local rlp = limb:FindFirstChild("RagdollLimbPart")
-                        if rlp then rlp.CanCollide = false end
-                    end
-                end
-                ccApplyAll()
-                ccApplyACRotation()
-            else
-                if CC.PoseActive then
-                    CC.PoseActive = false
-                    ccResetMotors()
-                    if CC.Clone and CC.Clone.Parent then
-                        for _, limbName in ipairs({ "Torso", "Head", "Right Arm", "Left Arm", "Right Leg", "Left Leg" }) do
-                            local limb = CC.Clone:FindFirstChild(limbName)
-                            if limb then
-                                limb.CanCollide = true
-                                local rlp = limb:FindFirstChild("RagdollLimbPart")
-                                if rlp then rlp.CanCollide = true end
-                            end
-                        end
-                        local root = CC.Clone:FindFirstChild("HumanoidRootPart") or CC.Clone:FindFirstChild("realHrp")
-                        if root and CC.BaseCFrame then
-                            local cfg = CC.Config
-                            local target = CC.BaseCFrame
-                                * CFrame.new(tonumber(cfg.PosX) or 0, tonumber(cfg.PosY) or 0, tonumber(cfg.PosZ) or 0)
-                                * CFrame.Angles(0, math.rad(tonumber(cfg.RotY) or 0), 0)
-                            if root.Anchored then
-                                pcall(function() root.CFrame = target end)
-                            else
-                                ccStartMove(root, target)
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end)
-end
-
-do
     local gcLimbOrder = { "Right Arm", "Left Arm", "Right Leg", "Left Leg", "Head", "Torso" }
     local gcAxisNames = { "X", "Y", "Z" }
     local gcSliderKeys = {
@@ -5075,17 +4930,6 @@ do
         end
     end
 
-    tbl12.GCSyncCloneSliders = function()
-        local cfg = tbl12.CloneCharacter and tbl12.CloneCharacter.Config
-        if not cfg then return end
-        for key, val in pairs(cfg) do
-            local opt = Options["Clone" .. key]
-            if opt and opt.SetValue then
-                pcall(function() opt:SetValue(val) end)
-            end
-        end
-    end
-
     local gcBoxL = Tabs.GrabControl:AddLeftGroupbox("Target & Poses")
     makePlayerDropdown(gcBoxL, "GrabControlTargets", SelectedPlayersAC)
 
@@ -5127,7 +4971,7 @@ do
     gcBoxL:AddToggle("PoseToggle", {
         Text = "Pose On/Off",
         Default = false,
-        Tooltip = "Nile-style grab control: grabs and poses selected players, or your clone when Apply To Clone is on",
+        Tooltip = "Nile-style grab control: grabs and poses selected players",
         Callback = function(v)
             tbl8.AutoClicker = v
             if not v and tbl12.CleanupAutoClicker then
@@ -5143,28 +4987,26 @@ do
             tbl8.RagdollInAC = v
         end,
     })
-    gcBoxL:AddToggle("ACPoseOnClone", {
-        Text = "Apply To Clone (YouDecoy)",
-        Default = false,
-        Tooltip = "Poses your clone smoothly next to you (Nile-style, follows your character)",
-        Callback = function(v)
-            tbl8.ACPoseOnClone = v
-            if v then
-                if tbl12.CleanupAutoClicker then tbl12.CleanupAutoClicker() end
-                local dd = Options.GrabControlTargets
-                if dd and dd.SetValue then
-                    pcall(function() dd:SetValue({}) end)
-                end
-            end
-        end,
-    })
 
-    local gcBoxR = Tabs.GrabControl:AddRightGroupbox("Pose Creator")
-    for _, limbName in ipairs(gcLimbOrder) do
+    local gcCreator = Tabs.GrabControl:AddRightTabbox()
+    local gcRotTab = gcCreator:AddTab("Rotation", "refresh-cw")
+    local gcPosTab = gcCreator:AddTab("Position", "move-diagonal")
+
+    gcRotTab:AddDropdown("GCLimbRot", {
+        Text = "Select limb",
+        Values = { "Head", "Torso", "Right Leg", "Right Arm", "Left Leg", "Left Arm" },
+        Default = 1,
+        Multi = false,
+        Searchable = true,
+    })
+    for _, limbName in ipairs({ "Head", "Torso", "Right Leg", "Right Arm", "Left Leg", "Left Arm" }) do
+        local gcDep = gcRotTab:AddDependencyBox()
+        gcDep:SetupDependencies({ { Options.GCLimbRot, limbName } })
         local keys = gcSliderKeys[limbName]
+        local texts = gcSliderText[limbName]
         for i = 1, 3 do
-            gcBoxR:AddSlider(keys[i], {
-                Text = gcSliderText[limbName][i],
+            gcDep:AddSlider(keys[i], {
+                Text = texts[i],
                 Default = 0,
                 Min = -180,
                 Max = 180,
@@ -5177,10 +5019,10 @@ do
         end
     end
 
-    gcBoxR:AddDivider("Body Position")
+    gcPosTab:AddDivider("Movement in Space")
     local gcBodyDefaults = { 0, 0, -5 }
     for i, key in ipairs({ "GC_BPX", "GC_BPY", "GC_BPZ" }) do
-        gcBoxR:AddSlider(key, {
+        gcPosTab:AddSlider(key, {
             Text = "Body " .. gcAxisNames[i],
             Default = gcBodyDefaults[i],
             Min = -20,
@@ -5193,13 +5035,14 @@ do
         })
     end
 
-    gcBoxR:AddInput("GCCustomPoseName", {
+    gcPosTab:AddDivider("Custom Poses")
+    gcPosTab:AddInput("GCCustomPoseName", {
         Text = "Custom Pose Name",
         Default = "",
         Placeholder = "My Pose...",
         Callback = function() end,
     })
-    gcBoxR:AddButton({
+    gcPosTab:AddButton({
         Text = "Save Custom Pose",
         Tooltip = "Saves current slider values under the entered name",
         Func = function()
@@ -5215,7 +5058,7 @@ do
             Library:Notify({ Title = "Grab Control", Description = "Pose saved: " .. name, Time = 2 })
         end,
     })
-    gcBoxR:AddButton({
+    gcPosTab:AddButton({
         Text = "Delete Custom Pose",
         Func = function()
             local dd = Options.GCCustomPose
@@ -5228,7 +5071,7 @@ do
             end
         end,
     })
-    gcBoxR:AddButton({
+    gcPosTab:AddButton({
         Text = "Reset Sliders",
         Func = function()
             gcSyncSliders(AutoClickerPoses.Default)
@@ -5257,82 +5100,6 @@ do
         Compact = true,
         Callback = function(v)
             tbl9.ACSmooth = tonumber(v) or 1
-        end,
-    })
-
-    gcBoxS:AddDivider("Clone")
-    gcBoxS:AddButton({
-        Text = "Create Clone",
-        Tooltip = "Spawns YouDecoy: full physical copy of your avatar, grabbable in-game",
-        Func = function()
-            if tbl12.CloneCharacter and tbl12.CloneCharacter.Create then
-                tbl12.CloneCharacter.Create()
-            end
-        end,
-    })
-    gcBoxS:AddButton({
-        Text = "Delete Clone",
-        Func = function()
-            if tbl12.CloneCharacter and tbl12.CloneCharacter.Delete then
-                tbl12.CloneCharacter.Delete()
-                Library:Notify({ Title = "Grab Control", Description = "Clone deleted", Time = 2 })
-            end
-        end,
-    })
-
-    gcBoxS:AddSlider("ClonePosX", {
-        Text = "Clone Move X",
-        Default = 0,
-        Min = -50,
-        Max = 50,
-        Rounding = 1,
-        Compact = true,
-        Callback = function(v)
-            tbl12.CloneCharacter.Config.PosX = tonumber(v) or 0
-        end,
-    })
-    gcBoxS:AddSlider("ClonePosY", {
-        Text = "Clone Move Y",
-        Default = 0,
-        Min = -20,
-        Max = 50,
-        Rounding = 1,
-        Compact = true,
-        Callback = function(v)
-            tbl12.CloneCharacter.Config.PosY = tonumber(v) or 0
-        end,
-    })
-    gcBoxS:AddSlider("ClonePosZ", {
-        Text = "Clone Move Z",
-        Default = 0,
-        Min = -50,
-        Max = 50,
-        Rounding = 1,
-        Compact = true,
-        Callback = function(v)
-            tbl12.CloneCharacter.Config.PosZ = tonumber(v) or 0
-        end,
-    })
-    gcBoxS:AddSlider("CloneRotY", {
-        Text = "Clone Rotate",
-        Default = 0,
-        Min = -180,
-        Max = 180,
-        Rounding = 0,
-        Compact = true,
-        Callback = function(v)
-            tbl12.CloneCharacter.Config.RotY = tonumber(v) or 0
-        end,
-    })
-    gcBoxS:AddSlider("CloneScale", {
-        Text = "Clone Scale",
-        Default = 1,
-        Min = 0.25,
-        Max = 3,
-        Rounding = 2,
-        Compact = true,
-        Callback = function(v)
-            tbl12.CloneCharacter.Config.Scale = tonumber(v) or 1
         end,
     })
 
@@ -6583,7 +6350,6 @@ Library:OnUnload(function()
     if tbl12.FOXRestore then pcall(tbl12.FOXRestore) end
     if tbl12.FOXHighlight then pcall(function() tbl12.FOXHighlight:Destroy() end) end
     tbl7.States["Anti Grab"] = false
-    if tbl12.CloneCharacter and tbl12.CloneCharacter.Delete then pcall(tbl12.CloneCharacter.Delete) end
     if tbl12.CleanupAutoClicker then tbl12.CleanupAutoClicker() end
     print("[FTAP] Unloaded")
 end)
