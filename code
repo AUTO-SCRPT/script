@@ -2100,9 +2100,7 @@ local BlackholeTextures = {
     ["Realistic Blackhole"] = "92962502578497",
     ["Blackhole-1"] = "135816436418786",
     ["Blackhole-2"] = "15601115261",
-    ["Blackhole-3"] = "111278758469077",
     ["Blackhole-4"] = "9765237467",
-    ["tanpopo black hole1"] = "99340233207059",
     ["tanpopo black hole2"] = "81101997556973",
     ["tanpopo black hole3"] = "108336765562063",
     ["tanpopo black hole4"] = "76490441012398",
@@ -2144,8 +2142,8 @@ local function resolveBHSelection()
     if name == "Random" then
         local pool = {
             "Void", "Dark Void", "Sand Storm", "Elite Purple", "Realistic Blackhole",
-            "Blackhole-1", "Blackhole-2", "Blackhole-3", "Blackhole-4",
-            "tanpopo black hole1", "tanpopo black hole2", "tanpopo black hole3",
+            "Blackhole-1", "Blackhole-2", "Blackhole-4",
+            "tanpopo black hole2", "tanpopo black hole3",
             "tanpopo black hole4", "tanpopo black hole5", "tanpopo black hole7",
         }
         name = pool[math.random(1, #pool)]
@@ -2508,155 +2506,6 @@ local function spawnBHPreview(inputName)
     end)
     Library:Notify({ Title = "FTAP", Description = "Preview: " .. tostring(name), Time = 2 })
 end
-
-local FunDance = {
-    currentDanceRawTableV2 = {},
-    danceListV2 = { "Loading..." },
-    activeDanceDataV2 = nil,
-    selectedDanceNameV2 = "",
-    isDancingV2 = false,
-    poseConnectionV2 = nil,
-    frameIndexV2 = 1,
-    frameTimerV2 = 0,
-}
-local SKIP_PARTS = { HumanoidRootPart = true, Handle = true, LArmIKPart = true, RArmIKPart = true }
-local function parseCFrameData(t)
-    return CFrame.new(t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9], t[10], t[11], t[12])
-end
-
-local function stopHipDanceV2(arg)
-    if FunDance.poseConnectionV2 then
-        FunDance.poseConnectionV2:Disconnect()
-        FunDance.poseConnectionV2 = nil
-    end
-    if arg then
-        local h = arg:FindFirstChildOfClass("Humanoid")
-        if h then
-            h.PlatformStand = false
-            h.AutoRotate = true
-        end
-    end
-end
-
-local function startHipDanceV2(arg)
-    if not FunDance.activeDanceDataV2 then return end
-    stopHipDanceV2(arg)
-    local root = arg:WaitForChild("HumanoidRootPart")
-    local h = arg:WaitForChild("Humanoid")
-    if RagdollRemote then
-        pcall(function() RagdollRemote:FireServer(root, 9999999) end)
-    end
-    local position = root.Position
-    local ws = h.WalkSpeed > 0 and h.WalkSpeed or 16
-    local fc = #FunDance.activeDanceDataV2.frames
-    if fc == 0 then return end
-
-    local currentYaw = math.atan2(-root.CFrame.LookVector.X, -root.CFrame.LookVector.Z)
-    FunDance.frameIndexV2 = 1
-    FunDance.frameTimerV2 = 0
-    FunDance.poseConnectionV2 = RunService.Heartbeat:Connect(function(dt)
-        if not arg.Parent or not root.Parent then return end
-        local md = h.MoveDirection
-        if md.Magnitude > 0.01 then
-            currentYaw = math.atan2(-md.X, -md.Z)
-        end
-        if (root.Position - position).Magnitude > 8 then
-            position = root.Position
-        end
-        if md.Magnitude > 0.01 then
-            position += md * ws * dt
-        end
-        local base = CFrame.new(position) * CFrame.Angles(0, currentYaw, 0)
-        root.CFrame = base
-        root.AssemblyLinearVelocity = Vector3.zero
-
-        FunDance.frameTimerV2 = FunDance.frameTimerV2 + dt
-        local wr = false
-        if FunDance.activeDanceDataV2.interval <= FunDance.frameTimerV2 then
-            FunDance.frameTimerV2 = FunDance.frameTimerV2 - FunDance.activeDanceDataV2.interval
-            FunDance.frameIndexV2 = FunDance.frameIndexV2 + 1
-            if fc < FunDance.frameIndexV2 then
-                FunDance.frameIndexV2 = 1
-                wr = true
-            end
-        end
-
-        local fA = FunDance.activeDanceDataV2.frames[FunDance.frameIndexV2]
-        local fB = FunDance.activeDanceDataV2.frames[FunDance.frameIndexV2 < fc and FunDance.frameIndexV2 + 1 or 1]
-        local alpha = wr and 1 or (FunDance.frameTimerV2 / FunDance.activeDanceDataV2.interval)
-
-        for pn, cfd in pairs(fA.parts) do
-            if not SKIP_PARTS[pn] then
-                local p = arg:FindFirstChild(pn)
-                if p and p:IsA("BasePart") then
-                    local od = fB.parts[pn] or cfd
-                    p.CFrame = base * parseCFrameData(cfd):Lerp(parseCFrameData(od), alpha)
-                    p.AssemblyLinearVelocity = Vector3.zero
-                end
-            end
-        end
-    end)
-end
-
-local function refreshDanceV2List()
-    local nt = {}
-    local ok, result = pcall(function()
-        return game:HttpGet("https://raw.githubusercontent.com/dcus-official/PoopHub/refs/heads/main/Assets/Emote/List_Json.lua")
-    end)
-    if ok and result then
-        local ok2, r2 = pcall(function()
-            local ch = loadstring(result)
-            if ch then return ch() end
-        end)
-        if ok2 and type(r2) == "table" then
-            for k, v in pairs(r2) do
-                nt[k] = v
-            end
-        end
-    end
-    pcall(function()
-        if not isfolder("tanpopoHub") then makefolder("tanpopoHub") end
-        if not isfolder("tanpopoHub/FTAP") then makefolder("tanpopoHub/FTAP") end
-        if not isfolder("tanpopoHub/FTAP/Emote") then makefolder("tanpopoHub/FTAP/Emote") end
-    end)
-    local ok2, files = pcall(function()
-        return listfiles("tanpopoHub/FTAP/Emote")
-    end)
-    if ok2 and type(files) == "table" then
-        for _, fp in ipairs(files) do
-            if fp:match("%.dance$") then
-                local name = fp:gsub("\\\\", "/"):match("([^/]+)%.dance$")
-                if name then
-                    local ok3, c = pcall(readfile, fp)
-                    if ok3 and c then nt[name] = c end
-                end
-            end
-        end
-    end
-    if next(nt) == nil then
-        if #FunDance.danceListV2 == 0 then
-            FunDance.danceListV2 = { "No dances found" }
-        end
-        return FunDance.danceListV2
-    end
-    FunDance.currentDanceRawTableV2 = nt
-    local nl = {}
-    for k in pairs(FunDance.currentDanceRawTableV2) do
-        table.insert(nl, k)
-    end
-    table.sort(nl)
-    FunDance.danceListV2 = nl
-    return nl
-end
-
-LocalPlayer.CharacterAdded:Connect(function(c)
-    task.wait(0.2)
-    if FunDance.isDancingV2 and FunDance.activeDanceDataV2 then
-        task.wait(0.3)
-        startHipDanceV2(c)
-    end
-end)
-
 
 function tbl12.FormatPlayer(arg, arg2, arg3)
     local plr
@@ -3142,7 +2991,6 @@ local function AK_CheckForHome()
     end
     return false
 end
-
 local function AK_getHRP()
     local c = LocalPlayer.Character
     return c and c:FindFirstChild("HumanoidRootPart")
@@ -4342,8 +4190,7 @@ task.spawn(function()
     local main = screenGui:FindFirstChild("Main")
     if not main then return end
     local topbar = main:FindFirstChild("Topbar") or main:FindFirstChild("TopBar")
-    if not topbar then return end
-    local iconFrame = Instance.new("Frame")
+    if not topbar then return end     local iconFrame = Instance.new("Frame")
     iconFrame.Name = "ErisIconFrame"
     iconFrame.Size = UDim2.new(0, 28, 0, 28)
     iconFrame.Position = UDim2.new(0, 8, 0.5, 0)
@@ -4769,91 +4616,11 @@ do
     })
 end
 do
-    local Experimental = Tabs.Fun:AddLeftGroupbox("Tsunami")
-    Experimental:AddButton({
-        Text = "Make Tsunami",
-        Func = function()
-            local cframe = CFrame.new
-            tbl12.BlackHole(workspace.Map.AlwaysHereTweenedObjects.Ocean.Object.ObjectModel:GetChildren()[22], cframe(4294967296, 2147483648, 2147483648))
-        end,
-    })
-
-    local danceBox = Tabs.Fun:AddRightGroupbox("Dance V2")
-    local danceDropdown
-    danceDropdown = danceBox:AddDropdown("DanceV2Dropdown", {
-        Text = "Select Dance",
-        Values = FunDance.danceListV2,
-        Default = 1,
-        Searchable = true,
-        Callback = function(selected)
-            if selected == "Loading..." or selected == "No dances found" or selected == "" then
-                return
-            end
-            FunDance.selectedDanceNameV2 = selected
-            local raw = FunDance.currentDanceRawTableV2[selected]
-            if raw then
-                local ok, data = pcall(function()
-                    return HttpService:JSONDecode(raw)
-                end)
-                if ok then
-                    FunDance.activeDanceDataV2 = data
-                    if FunDance.isDancingV2 and LocalPlayer.Character then
-                        startHipDanceV2(LocalPlayer.Character)
-                    end
-                end
-            end
-        end,
-    })
-
-    danceBox:AddToggle("DanceV2Toggle", {
-        Text = "Enable Dance V2",
-        Default = false,
-        Callback = function(value)
-            FunDance.isDancingV2 = value
-            if value then
-                if FunDance.activeDanceDataV2 and LocalPlayer.Character then
-                    startHipDanceV2(LocalPlayer.Character)
-                else
-                    Library:Notify({ Title = "Dance", Description = "No dance selected", Time = 3 })
-                    FunDance.isDancingV2 = false
-    tbl8.KickTexture = false
-    pcall(stopKickTextureLoop)
-                    if Toggles.DanceV2Toggle then
-                        Toggles.DanceV2Toggle:SetValue(false)
-                    end
-                end
-            else
-                stopHipDanceV2(LocalPlayer.Character)
-            end
-        end,
-    })
-
-    danceBox:AddButton({
-        Text = "Refresh Dance List",
-        Func = function()
-            local list = refreshDanceV2List()
-            if danceDropdown and danceDropdown.SetValues then
-                pcall(function() danceDropdown:SetValues(list) end)
-            end
-            Library:Notify({ Title = "Dance", Description = "Refreshed (" .. tostring(#list) .. ")", Time = 2 })
-        end,
-    })
-    danceBox:AddButton({
-        Text = "Stop Dance",
-        Func = function()
-            FunDance.isDancingV2 = false
-            stopHipDanceV2(LocalPlayer.Character)
-            if Toggles.DanceV2Toggle then
-                Toggles.DanceV2Toggle:SetValue(false)
-            end
-        end,
-    })
-
     local bhBox = Tabs.Fun:AddLeftGroupbox("Blackhole Textures")
     local bhNames = {
         "Void", "Dark Void", "Sand Storm", "Elite Purple", "Realistic Blackhole",
-        "Blackhole-1", "Blackhole-2", "Blackhole-3", "Blackhole-4",
-        "tanpopo black hole1", "tanpopo black hole2", "tanpopo black hole3",
+        "Blackhole-1", "Blackhole-2", "Blackhole-4",
+        "tanpopo black hole2", "tanpopo black hole3",
         "tanpopo black hole4", "tanpopo black hole5", "tanpopo black hole7",
         "Random",
     }
@@ -4865,9 +4632,7 @@ do
         ["Realistic Blackhole"] = "disc",
         ["Blackhole-1"] = "orbit",
         ["Blackhole-2"] = "circle-dashed",
-        ["Blackhole-3"] = "disc",
         ["Blackhole-4"] = "loader",
-        ["tanpopo black hole1"] = "galaxy",
         ["tanpopo black hole2"] = "orbit",
         ["tanpopo black hole3"] = "sparkles",
         ["tanpopo black hole4"] = "disc",
@@ -5599,10 +5364,6 @@ do
 
 end
 
-task.spawn(function()
-    task.wait(0.5)
-    refreshDanceV2List()
-end)
 do
     local SRVL = Tabs.Lag:AddLeftGroupbox("Line Lag")
     SRVL:AddSlider("LinesAmount", {
@@ -5628,8 +5389,7 @@ do
                 return
             end
             task.spawn(function()
-                while lagger and token == lineLagUIToken and not flag11 do
-                    runNileLineLagBurst()
+                while lagger and token == lineLagUIToken and not flag11 do                     runNileLineLagBurst()
                     task.wait(0.001)
                 end
             end)
@@ -6363,7 +6123,7 @@ do
         end,
     })
 
-    local prot = Tabs.Anti:AddRightGroupbox("Protection")
+    local prot = Tabs.Anti:AddLeftGroupbox("Protection")
     prot:AddToggle("AntiGrabToggle", {
         Text = "Anti Grab",
         Default = false,
@@ -6823,8 +6583,6 @@ Library:OnUnload(function()
     tbl7.States["Anti Grab"] = false
     if tbl12.CloneCharacter and tbl12.CloneCharacter.Delete then pcall(tbl12.CloneCharacter.Delete) end
     if tbl12.CleanupAutoClicker then tbl12.CleanupAutoClicker() end
-    FunDance.isDancingV2 = false
-    pcall(stopHipDanceV2, LocalPlayer.Character)
     print("[FTAP] Unloaded")
 end)
 
