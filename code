@@ -2050,6 +2050,7 @@ local function applyCustomHole(hole)
     hole.CFrame = lockedCF
     hole.AssemblyLinearVelocity = Vector3.zero
     hole.AssemblyAngularVelocity = Vector3.zero
+
     model.Name = "CustomHoleModel"
     model.Parent = Workspace
 
@@ -2759,6 +2760,21 @@ local TOOL_CONFIGS = {
         OFFSET_X = 200, OFFSET_Y = 0, OFFSET_Z = 0,
     },
 }
+local AntiKickNameToKey = {
+    ["Shuriken"] = "NinjaShuriken",
+    ["Katana"] = "NinjaKatana",
+    ["Kunai"] = "NinjaKunai",
+    ["Cleaver"] = "ToolCleaver",
+    ["Cleaver 2"] = "ToolCleaver2",
+    ["Rusty Fork"] = "ToolDiggingForkRusty",
+    ["Pencil"] = "ToolPencil",
+    ["Pickaxe"] = "ToolPickaxe",
+}
+local AntiKickPlaceCFrames = {
+    ["On Back"] = CFrame.new(0, 0, -1.5),
+    ["On Left Side"] = CFrame.new(-1.5, 0, 0),
+    ["On Right Side"] = CFrame.new(1.5, 0, 0),
+}
 
 local KickCfg = {
     Tinko = false,
@@ -2769,6 +2785,7 @@ local KickCfg = {
     AntikickLeaveToggle = false,
     kickitemName = "SpookyCandle1",
     antiKickToolName = "ToolPickaxe",
+    attachPlace = "On Player",
 }
 local shurikenAntiKickActive = false
 local expandedStickies = {}
@@ -2882,7 +2899,8 @@ local function StickTool(tool, cfg, toolKey)
     local attachOffset = CFrame.new(cfg.POS_X or 0, cfg.POS_Y or 0, cfg.POS_Z or 0)
     local attachAngle = BuildAttachAngle(cfg)
     local attachCombined = attachOffset * attachAngle
-    local targetCFrame = firePart.CFrame * attachCombined
+    local placeCFrame = KickCfg.attachPlace and AntiKickPlaceCFrames[KickCfg.attachPlace]
+    local targetCFrame = placeCFrame and (firePart.CFrame * placeCFrame * attachCombined) or (firePart.CFrame * attachCombined)
     pcall(function() tool:PivotTo(targetCFrame) end)
     if StickyPartEvent then
         pcall(function()
@@ -5551,17 +5569,30 @@ do
     ak:AddDropdown("AntiKickTool", {
         Text = "Select Tool",
         Values = AntiKickToolDisplay,
-        Default = "ToolPickaxe",
+        Default = "Pickaxe",
         Searchable = true,
         Tooltip = "Kunai / Katana / Pickaxe / Cleaver etc.",
         Callback = function(v)
             if type(v) == "string" then
-                KickCfg.antiKickToolName = v
+                local key = AntiKickNameToKey[v] or v
+                KickCfg.antiKickToolName = key
                 if shurikenAntiKickActive then
                     stopAntiKick()
                     task.wait(0.1)
-                    startAntiKick(v)
+                    startAntiKick(key)
                 end
+            end
+        end,
+    })
+    ak:AddDropdown("AntiKickPlace", {
+        Text = "Attach Place",
+        Values = { "On Player", "On Back", "On Left Side", "On Right Side" },
+        Default = "On Player",
+        Multi = false,
+        Tooltip = "Where the anti-kick toy sticks to you",
+        Callback = function(v)
+            if type(v) == "string" then
+                KickCfg.attachPlace = v
             end
         end,
     })
@@ -6146,12 +6177,12 @@ end
 print("FTAP loaded")
 
 local AntiKickToolDisplay = {
-    "ToolPickaxe",
-    "ToolCleaver",
-    "ToolCleaver2",
-    "ToolPencil",
-    "NinjaKunai",
-    "NinjaShuriken",
-    "NinjaKatana",
-    "ToolDiggingForkRusty",
+    "Shuriken",
+    "Katana",
+    "Kunai",
+    "Cleaver",
+    "Cleaver 2",
+    "Rusty Fork",
+    "Pencil",
+    "Pickaxe",
 }
