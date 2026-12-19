@@ -21,6 +21,7 @@ local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 local InsertService = game:GetService("InsertService")
 local Debris = game:GetService("Debris")
@@ -74,6 +75,110 @@ local tbl7 = {
     AdminImmune = {},
     States = { Owning = false },
     GrabbableParts = setmetatable({}, { __mode = "k" }),
+    PlayerList = {},
+    PCLD = {},
+    PCLDParts = {},
+    PCLDTracker = {
+        PartStates = {},
+        Players = {},
+        Positions = {},
+        Confirmations = 3,
+        MaxDistance = 6,
+        MinMargin = 0.75,
+    },
+    ESPFonts = {
+        "Gotham",
+        "Arial",
+        "SourceSans",
+        "Code",
+        "Highway",
+        "SciFi",
+        "Arcade",
+        "Fantasy",
+        "Cartoon",
+        "Antique",
+        "Garamond",
+        "Bodoni",
+        "Roboto",
+        "RobotoMono",
+        "Ubuntu",
+    },
+    ESPConfig = {
+        Player = {
+            Objects = {},
+            HighlightEnabled = true,
+            FillColor = Color3.new(1, 0, 0),
+            OutlineColor = Color3.new(1, 1, 1),
+            FillTransparency = 0,
+            OutlineTransparency = 0,
+            NameEnabled = true,
+            NameFont = "Arial|Bold",
+            NameSize = 11,
+            NameTransparency = 0,
+            NameOutlineTransparency = 0,
+            NameColor = Color3.new(1, 1, 1),
+            NameOutlineColor = Color3.new(0, 0, 0),
+            NameShowIcon = true,
+            NameIconSize = 32,
+            NameYOffset = 2.5,
+        },
+        Server = {
+            Objects = {},
+            FillColor = Color3.fromRGB(197, 0, 204),
+            OutlineColor = Color3.new(0, 0, 0),
+            OutlineThickness = 0.04,
+            FillTransparency = 0.5,
+            OutlineTransparency = 0,
+            NameEnabled = true,
+            NameDistance = 25,
+            NameYOffset = 0,
+            NameSize = 12,
+            NameFont = "Arial",
+            NameColor = Color3.new(1, 1, 1),
+            NameOutlineColor = Color3.new(0, 0, 0),
+            NameTransparency = 0,
+            NameOutlineTransparency = 0,
+        },
+        Sticky = {
+            Objects = {},
+            FillColor = Color3.new(1, 0, 0),
+            OutlineColor = Color3.new(0, 0, 0),
+            FillTransparency = 0,
+            OutlineTransparency = 0,
+            OutlineThickness = 2,
+        },
+        Blackhole = {
+            Objects = {},
+            FillColor = Color3.new(0, 1, 1),
+            OutlineColor = Color3.new(1, 1, 1),
+            FillTransparency = 0,
+            OutlineTransparency = 0,
+            NameEnabled = true,
+            NameFont = "Arial",
+            NameYOffset = 5,
+            NameSize = 13,
+            NameColor = Color3.new(0, 0, 0),
+            NameOutlineColor = Color3.new(1, 1, 1),
+            NameTransparency = 0,
+            NameOutlineTransparency = 0,
+        },
+    },
+    Gradients = {
+        Color1 = Color3.fromRGB(255, 0, 0),
+        Color2 = Color3.fromRGB(255, 165, 0),
+        Color3 = Color3.fromRGB(255, 255, 0),
+        Color4 = Color3.fromRGB(0, 255, 0),
+        Color5 = Color3.fromRGB(0, 255, 255),
+        Color6 = Color3.fromRGB(0, 0, 255),
+        Color7 = Color3.fromRGB(170, 0, 255),
+        Color8 = Color3.fromRGB(255, 255, 255),
+        DotColor = Color3.fromRGB(255, 255, 255),
+    },
+    RuntimeGates = {},
+    RuntimeConnections = {},
+    Whitelisted = {},
+    ImmunePlayers = {},
+    ImmuneShurikens = {},
 }
 local tbl8 = {
     LoopApplyMethodT = false,
@@ -84,6 +189,18 @@ local tbl8 = {
     RagdollTargetEnabled = false,
     RagdollNow = false,
     LoopAllGucci = false,
+    WhitelistedBypass = false,
+    AutoWhitelistFriends = false,
+    ImmunityAntiGrab = false,
+    ImmunityAntiKick = false,
+    ImmunityAntiExplosion = false,
+    PlayerESP = false,
+    PCLDESP = false,
+    SmoothPCLD = true,
+    StickyESP = false,
+    BlackholeESP = false,
+    CameraNoclip = false,
+    GradientLine = false,
 }
 local tbl9 = {
     KickServerMethod = "Circle + Lag",
@@ -553,7 +670,11 @@ end
 
 local function runNileLineLagBurst()
     local n = tonumber(LagLinesAmount) or 5
-    local spawn = Workspace:FindFirstChild("SpawnLocation")
+    local spawn = Workspace:FindFirstChild("SpawnLocation") or Workspace:FindFirstChild("Spawn")
+    if not spawn then
+        local char = LocalPlayer.Character
+        spawn = char and char:FindFirstChild("HumanoidRootPart")
+    end
     for _ = 1, n do
         pcall(function()
             CreateGrabLine:FireServer(spawn, CFrame.new(-2.3e9, 0, -2.3e9))
@@ -577,6 +698,15 @@ function tbl12.KickServer(useCooldown)
     if #targets == 0 then return false end
     state.Running = true
     tbl8.RagdollNow = true
+    local lagWasOn = (Toggles.LagServer and Toggles.LagServer.Value) or false
+    pcall(function()
+        if Options.LinesAmount then
+            Options.LinesAmount:SetValue(11)
+        end
+        if Toggles.LagServer and not lagWasOn then
+            Toggles.LagServer:SetValue(true)
+        end
+    end)
 
     local roots, locked = {}, {}
     local conn
@@ -624,6 +754,11 @@ function tbl12.KickServer(useCooldown)
         end
     end
     task.wait(6)
+    pcall(function()
+        if Toggles.LagServer and not lagWasOn then
+            Toggles.LagServer:SetValue(false)
+        end
+    end)
     tbl8.RagdollNow = false
     state.Running = false
     return #roots > 0
@@ -2784,7 +2919,6 @@ local function BuildAttachAngle(cfg)
         * CFrame.Angles(math.rad(cfg.OFFSET_X), math.rad(cfg.OFFSET_Y), math.rad(cfg.OFFSET_Z))
         * CFrame.Angles(0, 0, math.rad(cfg.ANGLE_Z))
 end
-
 local function AK_CheckForHome()
     local plotItems = Workspace:FindFirstChild("PlotItems")
     if not plotItems then return false end
@@ -3949,6 +4083,1375 @@ function tbl12.Grab(part, cf)
     end
     return _oldGrab(part, cf)
 end
+local currentCamera = Workspace.CurrentCamera
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    currentCamera = Workspace.CurrentCamera
+end)
+
+local fieldOfView = 70
+local tween = nil
+
+local parentGui = (typeof(gethui) == "function" and gethui()) or game:GetService("CoreGui")
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "RSC"
+screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = parentGui
+local highlight = Instance.new("Highlight")
+highlight.Enabled = false
+highlight.FillColor = Color3.fromRGB(255, 0, 0)
+highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+highlight.FillTransparency = 0
+highlight.OutlineTransparency = 0
+highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+local selectionBox = Instance.new("SelectionBox")
+selectionBox.LineThickness = 0.04
+selectionBox.Transparency = 0
+selectionBox.SurfaceTransparency = 0.5
+selectionBox.Color3 = Color3.new(0, 0, 0)
+selectionBox.Visible = false
+
+tbl12.GetRuntimeGate = function(arg)
+    local v24 = tbl7.RuntimeGates[arg]
+    if v24 then
+        return v24
+    end
+    local bindableEvent = Instance.new("BindableEvent")
+    tbl7.RuntimeGates[arg] = bindableEvent
+    return bindableEvent
+end
+
+tbl12.SetRuntimeToggle = function(arg, arg2)
+    tbl8[arg] = arg2
+    local v24 = tbl7.RuntimeGates[arg]
+
+    if v24 then
+        v24:Fire()
+    end
+end
+
+tbl12.WaitForRuntimeToggle = function(arg)
+    if tbl8[arg] then
+        return true
+    end
+    local v24 = tbl12.GetRuntimeGate(arg)
+
+    repeat
+        v24.Event:Wait()
+    until flag11 or tbl8[arg]
+
+    return not flag11
+end
+
+tbl12.WakeRuntimeGates = function()
+    for _, runtimeGate in pairs(tbl7.RuntimeGates) do
+        runtimeGate:Fire()
+    end
+end
+
+tbl12.WakeRuntimeGate = function(arg)
+    local v24 = tbl7.RuntimeGates[arg]
+
+    if v24 then
+        v24:Fire()
+    end
+end
+
+tbl12.WaitForRuntimeCondition = function(arg, arg2)
+    if arg2() then
+        return true
+    end
+    local v24 = tbl12.GetRuntimeGate(arg)
+
+    repeat
+        v24.Event:Wait()
+    until flag11 or arg2()
+
+    return not flag11
+end
+
+tbl12.SetRuntimeConnection = function(arg, arg2, arg3, arg4)
+    local v24 = tbl7.RuntimeConnections[arg]
+
+    if not arg3 then
+        if v24 then
+            v24:Disconnect()
+        end
+
+        tbl7.RuntimeConnections[arg] = nil
+        return
+    end
+
+    if v24 and v24.Connected then
+        return
+    end
+    tbl7.RuntimeConnections[arg] = arg2:Connect(arg4)
+end
+
+tbl12.DisconnectRuntimeConnections = function()
+    for k, runtimeConnection in pairs(tbl7.RuntimeConnections) do
+        runtimeConnection:Disconnect()
+        tbl7.RuntimeConnections[k] = nil
+    end
+end
+
+
+tbl12.GetPlayerIcon = function(arg, arg2)
+    local ok, result = pcall(function()
+        return Players:GetUserThumbnailAsync(arg.UserId, Enum.ThumbnailType.AvatarBust, Enum.ThumbnailSize["Size" .. (arg2 or "48x48")])
+    end)
+
+    if ok then
+        return result
+    end
+    return nil
+end
+
+local InstanceQueryDescendants = nil
+pcall(function()
+    InstanceQueryDescendants = Instance.QueryDescendants
+end)
+
+tbl12.QueryDescendants = function(root, query)
+    if InstanceQueryDescendants then
+        local ok, result = pcall(function()
+            return root:QueryDescendants(query)
+        end)
+        if ok then
+            return result
+        end
+    end
+    local className, name = query:match("^(%w+)#?(%w*)$")
+    local results = {}
+    for _, desc in ipairs(root:GetDescendants()) do
+        if desc:IsA(className) and (name == "" or desc.Name == name) then
+            results[#results + 1] = desc
+        end
+    end
+    return results
+end
+do
+    local espConfig, tbl16, tbl17, obj, fn21, fn22
+
+    do
+        tbl12.IsWaitingPCLD = function(arg)
+            return arg and arg.Position == Vector3.zero
+        end
+
+        tbl12.ClearPCLDAssignment = function(arg, arg2)
+            if not arg2 then
+                return
+            end
+            local player = arg2 and arg2.Player
+
+            if player and tbl7.PCLD[player] == arg then
+                tbl7.PCLD[player] = nil
+            end
+
+            table.clear(arg2)
+            arg2.Hits = 0
+
+            if arg and arg.Parent then
+                arg:SetAttribute("CurrentlyAssignedTo", nil)
+            end
+
+            if tbl8.PCLDESP and tbl12.UpdatePCLDESP then
+                tbl12.UpdatePCLDESP(arg)
+            end
+        end
+
+        tbl12.UpdatePCLDAssignments = function()
+            local pcldTracker = tbl7.PCLDTracker
+            local players = pcldTracker.Players
+            local positions = pcldTracker.Positions
+            table.clear(players)
+            table.clear(positions)
+            local changed = false
+
+            for k in pairs(tbl7.PCLDParts) do
+                local v23 = pcldTracker.PartStates[k]
+                local flag13 = k.Parent and k.Name == "PlayerCharacterLocationDetector" and not tbl12.IsWaitingPCLD(k)
+
+                if flag13 then
+                    flag13 = not v23 or not v23.Player or v23.Player.Parent ~= Players
+                end
+
+                if flag13 then
+                    changed = true
+                    break
+                end
+            end
+
+            if changed then
+                for _, v23 in ipairs(tbl7.PlayerList) do
+                    local v24, v25, v26 = tbl12.Char(v23)
+
+                    if v25 and v26 and v26.Health > 0 then
+                        players[#players + 1] = v23
+                        positions[#positions + 1] = v25.Position
+                    end
+                end
+            end
+
+            for k in pairs(tbl7.PCLDParts) do
+                if not k.Parent or k.Name ~= "PlayerCharacterLocationDetector" then
+                    local v23 = pcldTracker.PartStates[k]
+
+                    if v23 then
+                        tbl12.ClearPCLDAssignment(k, v23)
+                    end
+
+                    pcldTracker.PartStates[k] = nil
+                    tbl7.PCLDParts[k] = nil
+                else
+                    local tbl18 = pcldTracker.PartStates[k]
+
+                    if not tbl18 then
+                        tbl18 = { Hits = 0 }
+                        pcldTracker.PartStates[k] = tbl18
+                    end
+
+                    if tbl12.IsWaitingPCLD(k) then
+                        if tbl18.Player or tbl18.Candidate or tbl18.Hits ~= 0 or k:GetAttribute("CurrentlyAssignedTo") ~= nil then
+                            tbl12.ClearPCLDAssignment(k, tbl18)
+                        end
+                    else
+                        if tbl8.PCLDESP and tbl12.CreatePCLDESP then
+                            tbl12.CreatePCLDESP(k)
+                        end
+
+                        local position, huge, huge2, v23, n36, v24, v25, v26, flag13, pcldesp, updatePCLDESP
+
+                        if tbl18.Player then
+                            if tbl18.Player.Parent == Players then
+                                tbl7.PCLD[tbl18.Player] = k
+
+                                if tbl8.PCLDESP and tbl12.UpdatePCLDESP then
+                                    tbl12.UpdatePCLDESP(k)
+                                end
+                            else
+                                tbl12.ClearPCLDAssignment(k, tbl18)
+                                position = k.Position
+                                huge = math.huge
+                                huge2 = math.huge
+                                v23 = nil
+
+                                for i, player in ipairs(players) do
+                                    n36 = position - positions[i]
+                                    v24 = n36:Dot(n36)
+
+                                    if v24 < huge then
+                                        huge2 = huge
+                                        v23 = player
+                                        huge = v24
+                                    elseif v24 < huge2 then
+                                        huge2 = v24
+                                    end
+                                end
+
+                                v25 = math.sqrt(huge)
+                                v26 = math.sqrt(huge2)
+                                flag13 = v23 and not tbl7.PCLD[v23] and v25 <= pcldTracker.MaxDistance and v26 - v25 >= pcldTracker.MinMargin
+
+                                if flag13 then
+                                    if tbl18.Candidate == v23 then
+                                        tbl18.Hits = tbl18.Hits + 1
+                                    else
+                                        tbl18.Candidate = v23
+                                        tbl18.Hits = 1
+                                    end
+
+                                    if tbl18.Hits >= pcldTracker.Confirmations then
+                                        tbl18.Player = v23
+                                        tbl18.Candidate = nil
+                                        tbl18.Hits = 0
+                                        tbl7.PCLD[v23] = k
+                                        k:SetAttribute("CurrentlyAssignedTo", v23.Name)
+                                        pcldesp = tbl8.PCLDESP
+                                        updatePCLDESP = pcldesp and tbl12.UpdatePCLDESP
+
+                                        if updatePCLDESP then
+                                            tbl12.UpdatePCLDESP(k)
+                                        end
+                                    end
+                                else
+                                    tbl18.Candidate = nil
+                                    tbl18.Hits = 0
+                                end
+                            end
+                        else
+                            position = k.Position
+                            huge = math.huge
+                            huge2 = math.huge
+                            v23 = nil
+
+                            for i, player in ipairs(players) do
+                                n36 = position - positions[i]
+                                v24 = n36:Dot(n36)
+
+                                if v24 < huge then
+                                    huge2 = huge
+                                    v23 = player
+                                    huge = v24
+                                elseif v24 < huge2 then
+                                    huge2 = v24
+                                end
+                            end
+
+                            v25 = math.sqrt(huge)
+                            v26 = math.sqrt(huge2)
+                            flag13 = v23 and not tbl7.PCLD[v23] and v25 <= pcldTracker.MaxDistance and v26 - v25 >= pcldTracker.MinMargin
+
+                            if flag13 then
+                                if tbl18.Candidate == v23 then
+                                    tbl18.Hits = tbl18.Hits + 1
+                                else
+                                    tbl18.Candidate = v23
+                                    tbl18.Hits = 1
+                                end
+
+                                if tbl18.Hits >= pcldTracker.Confirmations then
+                                    tbl18.Player = v23
+                                    tbl18.Candidate = nil
+                                    tbl18.Hits = 0
+                                    tbl7.PCLD[v23] = k
+                                    k:SetAttribute("CurrentlyAssignedTo", v23.Name)
+                                    pcldesp = tbl8.PCLDESP
+                                    updatePCLDESP = pcldesp and tbl12.UpdatePCLDESP
+
+                                    if updatePCLDESP then
+                                        tbl12.UpdatePCLDESP(k)
+                                    end
+                                end
+                            else
+                                tbl18.Candidate = nil
+                                tbl18.Hits = 0
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    tbl12.DetectPCLD = function(arg)
+        return tbl7.PCLD[arg]
+    end
+
+    espConfig = tbl7.ESPConfig
+
+    do
+        local fontCache = {}
+
+        tbl16 = {
+            Players = espConfig.Player.Objects,
+            PCLDs = espConfig.Server.Objects,
+            Stickies = espConfig.Sticky.Objects,
+            BlackHoles = espConfig.Blackhole.Objects,
+        }
+
+        tbl17 = {}
+        local obj2 = setmetatable({}, { __mode = "k" })
+        obj = setmetatable({}, { __mode = "k" })
+        local obj3 = setmetatable({}, { __mode = "k" })
+
+        local function fn23(arg)
+            if typeof(arg) == "Instance" then
+                arg:Destroy()
+            end
+        end
+
+        fn21 = function(arg, arg2, arg3)
+            if arg[arg2] ~= arg3 then
+                return
+            end
+            arg[arg2] = nil
+            local connections = arg3.Connections or {}
+
+            for _, connection in ipairs(connections) do
+                connection:Disconnect()
+            end
+
+            local instances = arg3.Instances or {}
+
+            for _, instance in ipairs(instances) do
+                fn23(instance)
+            end
+        end
+
+        tbl12.GetFont = function(arg)
+            local str5 = arg or "Arial"
+            if fontCache[str5] then
+                return fontCache[str5]
+            end
+            local str6 = str5:gsub("|?Bold$", "")
+            local flag12 = str5:match("Bold$") ~= nil
+
+            local ok, result = pcall(function()
+                return Enum.Font[str6]
+            end)
+
+            if not (ok and result) then
+                result = Enum.Font.Arial
+            end
+
+            local bold
+
+            if flag12 then
+                bold = Enum.FontWeight.Bold
+            else
+                bold = Enum.FontWeight.Regular
+            end
+
+            local font = Font.new(Font.fromEnum(result).Family, bold)
+            fontCache[str5] = font
+            return font
+        end
+
+        fn22 = function(arg, arg2)
+            if obj3[arg2.Player] == arg2 then
+                obj3[arg2.Player] = nil
+            end
+
+            fn21(tbl16.Players, arg, arg2)
+        end
+
+        tbl12.UpdatePlayerESP = function(arg)
+            local v23 = tbl16.Players[arg]
+            local player = espConfig.Player
+            if not v23 then
+                return
+            end
+
+            if not (arg.Parent and v23.Player.Parent and v23.Head.Parent and v23.Highlight.Parent and v23.Billboard.Parent) then
+                return fn22(arg, v23)
+            end
+            local playerESP = tbl8.PlayerESP
+            v23.Highlight.FillColor = player.FillColor
+            v23.Highlight.OutlineColor = player.OutlineColor
+            v23.Highlight.FillTransparency = player.FillTransparency
+            v23.Highlight.OutlineTransparency = player.OutlineTransparency
+            v23.Highlight.Enabled = playerESP and player.HighlightEnabled
+            v23.Billboard.StudsOffset = Vector3.new(0, player.NameYOffset, 0)
+            v23.Billboard.Enabled = playerESP and player.NameEnabled
+            v23.Icon.Size = UDim2.fromOffset(player.NameIconSize, player.NameIconSize)
+            v23.Icon.Visible = player.NameShowIcon and v23.Thumbnail ~= nil
+            v23.Label.TextSize = player.NameSize
+            v23.Label.TextColor3 = player.NameColor
+            v23.Label.TextTransparency = player.NameTransparency
+            v23.Label.TextStrokeColor3 = player.NameOutlineColor
+            v23.Label.TextStrokeTransparency = player.NameOutlineTransparency
+            v23.Label.FontFace = tbl12.GetFont(player.NameFont)
+        end
+
+        tbl12.RemovePlayerESP = function(arg)
+            local v23 = obj[arg]
+
+            if v23 then
+                v23:Disconnect()
+            end
+
+            obj[arg] = nil
+            obj2[arg] = nil
+
+            for k, player in pairs(tbl16.Players) do
+                if player.Player == arg then
+                    fn22(k, player)
+                end
+            end
+        end
+
+        tbl12.CreatePlayerESP = function(arg)
+            local v23 = obj2[arg]
+            if v23 then
+                task.spawn(v23, arg.Character)
+                return
+            end
+            local v24 = nil
+
+            task.spawn(function()
+                v24 = tbl12.GetPlayerIcon(arg)
+                local v25 = obj3[arg]
+
+                if v25 then
+                    v25.Thumbnail = v24
+
+                    if v24 and v25.Icon.Image ~= v24 then
+                        v25.Icon.Image = v24
+                    end
+
+                    tbl12.UpdatePlayerESP(v25.Character)
+                end
+            end)
+
+            local function fn24(character)
+                if flag11 or not tbl8.PlayerESP or not character then
+                    return
+                end
+
+                if tbl16.Players[character] then
+                    return
+                end
+                local head = character:WaitForChild("Head", 5)
+                if not head or flag11 or not tbl8.PlayerESP or not character.Parent then
+                    return
+                end
+                local clone = highlight:Clone()
+                clone.Adornee = character
+                clone.Parent = character
+                local billboardGui = Instance.new("BillboardGui")
+                billboardGui.Enabled = false
+                billboardGui.Adornee = head
+                billboardGui.Size = UDim2.fromOffset(200, 150)
+                billboardGui.SizeOffset = Vector2.new(0, 0.5)
+                billboardGui.AlwaysOnTop = true
+                billboardGui.Parent = screenGui
+                local uiListLayout = Instance.new("UIListLayout")
+                uiListLayout.FillDirection = Enum.FillDirection.Vertical
+                uiListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+                uiListLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+                uiListLayout.Parent = billboardGui
+                local imageLabel = Instance.new("ImageLabel")
+                imageLabel.BackgroundTransparency = 1
+                imageLabel.Size = UDim2.fromOffset(35, 35)
+                imageLabel.ScaleType = Enum.ScaleType.Crop
+                imageLabel.Image = v24 or ""
+                imageLabel.Parent = billboardGui
+                local textLabel = Instance.new("TextLabel")
+                textLabel.BackgroundTransparency = 1
+                textLabel.Size = UDim2.new(1, 0, 0, 0)
+                textLabel.AutomaticSize = Enum.AutomaticSize.Y
+                textLabel.TextStrokeTransparency = 0
+                textLabel.TextXAlignment = Enum.TextXAlignment.Center
+                textLabel.TextYAlignment = Enum.TextYAlignment.Top
+                textLabel.Text = tbl12.FormatPlayer(arg, true)
+                textLabel.Parent = billboardGui
+
+                local tbl19 = {
+                    Character = character,
+                    Player = arg,
+                    Head = head,
+                    Highlight = clone,
+                    Billboard = billboardGui,
+                    Icon = imageLabel,
+                    Label = textLabel,
+                    Thumbnail = v24,
+                    Connections = {},
+                    Instances = { billboardGui, clone },
+                }
+
+                tbl16.Players[character] = tbl19
+                obj3[arg] = tbl19
+
+                tbl19.Connections[1] = character.AncestryChanged:Connect(function(child, parent2)
+                    if not parent2 then
+                        fn22(character, tbl19)
+                    end
+                end)
+
+                tbl12.UpdatePlayerESP(character)
+            end
+
+            obj2[arg] = fn24
+            obj[arg] = arg.CharacterAdded:Connect(fn24)
+            task.spawn(fn24, arg.Character)
+        end
+    end
+
+    local fn23, fn24
+
+    do
+        fn23 = function(arg, arg2)
+            tbl17[arg2] = nil
+            fn21(tbl16.PCLDs, arg, arg2)
+
+            if tbl12.SetSmoothPCLDConnection then
+                tbl12.SetSmoothPCLDConnection()
+            end
+        end
+
+        tbl12.UpdatePCLDESP = function(arg)
+            local v23 = tbl16.PCLDs[arg]
+            local server = espConfig.Server
+            if not v23 then
+                return
+            end
+
+            if not (arg.Parent and v23.Clone.Parent and v23.Box.Parent and v23.Billboard.Parent) then
+                return fn23(arg, v23)
+            end
+            local v24 = tbl12.IsWaitingPCLD(arg)
+            v23.Waiting = v24
+            v23.Box.Color3 = server.OutlineColor
+            v23.Box.SurfaceColor3 = server.FillColor
+            v23.Box.Transparency = server.OutlineTransparency
+            v23.Box.SurfaceTransparency = server.FillTransparency
+            v23.Box.LineThickness = server.OutlineThickness
+            v23.Box.Visible = tbl8.PCLDESP and not v24
+            local player = tbl7.PCLDTracker.PartStates[arg]
+            player = player and player.Player
+            local value = player and select(2, tbl12.Char(player))
+            value = value and value.Position - arg.Position
+            local flag12 = server.NameEnabled and tbl8.PCLDESP and not v24 and value and value:Dot(value) >= server.NameDistance * server.NameDistance
+            v23.Billboard.StudsOffset = Vector3.new(0, server.NameYOffset, 0)
+            v23.Billboard.Enabled = flag12 == true
+            if not flag12 then
+                return
+            end
+
+            if v23.CachedPlayer ~= player then
+                v23.CachedPlayer = player
+                v23.CachedName = tbl12.FormatPlayer(player, true, true)
+            end
+
+            v23.NameLabel.Text = v23.CachedName
+            v23.NameLabel.TextSize = server.NameSize
+            v23.NameLabel.TextColor3 = server.NameColor
+            v23.NameLabel.TextTransparency = server.NameTransparency
+            v23.NameLabel.TextStrokeColor3 = server.NameOutlineColor
+            v23.NameLabel.TextStrokeTransparency = server.NameOutlineTransparency
+            v23.NameLabel.FontFace = tbl12.GetFont(server.NameFont)
+        end
+
+        tbl12.CreatePCLDESP = function(arg)
+            if not arg or not arg.Parent or arg.Name ~= "PlayerCharacterLocationDetector" or tbl12.IsWaitingPCLD(arg) then
+                return
+            end
+            tbl7.PCLDParts[arg] = true
+            if tbl16.PCLDs[arg] then
+                return
+            end
+            local clone = arg:Clone()
+            clone:ClearAllChildren()
+            clone.Name = "SmoothPCLD"
+            clone.CFrame = arg.CFrame
+            clone.Anchored = true
+            clone.CanCollide = false
+            clone.CanTouch = false
+            clone.CanQuery = false
+            clone.CastShadow = false
+            clone.Transparency = 1
+            clone.Parent = arg.Parent
+            local clone2 = selectionBox:Clone()
+            clone2.Adornee = clone
+            clone2.Visible = not tbl12.IsWaitingPCLD(arg)
+            clone2.Parent = clone
+            local billboardGui = Instance.new("BillboardGui")
+            billboardGui.Enabled = false
+            billboardGui.Adornee = clone
+            billboardGui.Size = UDim2.fromOffset(200, 150)
+            billboardGui.SizeOffset = Vector2.new(0, 0.5)
+            billboardGui.AlwaysOnTop = true
+            billboardGui.Parent = screenGui
+            local textLabel = Instance.new("TextLabel")
+            textLabel.BackgroundTransparency = 1
+            textLabel.Size = UDim2.new(1, 0, 0, 0)
+            textLabel.AutomaticSize = Enum.AutomaticSize.Y
+            textLabel.Position = UDim2.fromScale(0, 1)
+            textLabel.AnchorPoint = Vector2.new(0, 1)
+            textLabel.TextStrokeTransparency = 0
+            textLabel.TextXAlignment = Enum.TextXAlignment.Center
+            textLabel.TextYAlignment = Enum.TextYAlignment.Top
+            textLabel.Parent = billboardGui
+            local now3 = tick()
+
+            local tbl18 = {
+                Part = arg,
+                Clone = clone,
+                Box = clone2,
+                Billboard = billboardGui,
+                NameLabel = textLabel,
+                From = clone.CFrame,
+                Target = arg.CFrame,
+                StartedAt = now3,
+                LastUpdate = now3,
+                Duration = 0.32,
+                Waiting = false,
+                Moving = false,
+                Connections = {},
+                Instances = { billboardGui, clone },
+            }
+
+            tbl16.PCLDs[arg] = tbl18
+
+            tbl18.Connections[1] = arg:GetPropertyChangedSignal("CFrame"):Connect(function()
+                if flag11 or not clone.Parent then
+                    return
+                end
+                local v23 = tbl12.IsWaitingPCLD(arg)
+                tbl18.Waiting = v23
+
+                if v23 then
+                    tbl18.Moving = false
+                    tbl17[tbl18] = nil
+                else
+                    if not tbl8.PCLDESP then
+                        tbl12.UpdatePCLDESP(arg)
+                        return
+                    end
+
+                    if not tbl8.SmoothPCLD then
+                        local cFrame2 = arg.CFrame
+                        tbl18.Moving = false
+                        tbl17[tbl18] = nil
+                        clone.CFrame = cFrame2
+                        tbl18.From = cFrame2
+                        tbl18.Target = cFrame2
+                        tbl18.LastUpdate = tick()
+                    elseif arg.CFrame ~= tbl18.Target then
+                        local now4 = tick()
+                        local n36 = now4 - tbl18.LastUpdate
+                        tbl18.From = clone.CFrame
+                        tbl18.Target = arg.CFrame
+                        tbl18.StartedAt = now4
+                        tbl18.LastUpdate = now4
+                        tbl18.Duration = math.clamp(n36 * 1.05, 0.08, 0.5)
+                        tbl18.Moving = true
+                        tbl17[tbl18] = true
+                        tbl12.SetSmoothPCLDConnection()
+                    end
+                end
+
+                tbl12.UpdatePCLDESP(arg)
+            end)
+
+            tbl18.Connections[2] = arg.AncestryChanged:Connect(function(child, parent2)
+                if not parent2 then
+                    fn23(arg, tbl18)
+                end
+            end)
+
+            tbl12.UpdatePCLDESP(arg)
+        end
+
+        tbl12.SnapPCLDESP = function()
+            for k, pclD in pairs(tbl16.PCLDs) do
+                if k.Parent and pclD.Clone.Parent then
+                    pclD.Moving = false
+
+                    if not tbl12.IsWaitingPCLD(k) then
+                        pclD.Clone.CFrame = k.CFrame
+                        pclD.From = k.CFrame
+                        pclD.Target = k.CFrame
+                        pclD.LastUpdate = tick()
+                    end
+
+                    tbl12.UpdatePCLDESP(k)
+                else
+                    fn23(k, pclD)
+                end
+            end
+
+            table.clear(tbl17)
+            tbl12.SetSmoothPCLDConnection()
+        end
+
+        fn24 = function(arg, arg2)
+            fn21(tbl16.Stickies, arg, arg2)
+        end
+
+        do
+            local function fn25(arg, adornee)
+                if not adornee:IsA("BasePart") or adornee.Transparency >= 1 or adornee.LocalTransparencyModifier >= 1 or arg.Parts[adornee] then
+                    return
+                end
+                local boxHandleAdornment = Instance.new("BoxHandleAdornment")
+                local tbl18 = {}
+                local n36 = adornee.Size * 0.5
+
+                local function fn26(arg2, arg3)
+                    local lineHandleAdornment = Instance.new("LineHandleAdornment")
+                    local cframe = CFrame.lookAt(arg2, arg3)
+                    local magnitude = (arg3 - arg2).Magnitude
+                    lineHandleAdornment.Adornee = adornee
+                    lineHandleAdornment.CFrame = cframe
+                    lineHandleAdornment.Length = magnitude
+                    lineHandleAdornment.Thickness = 2
+                    lineHandleAdornment.AlwaysOnTop = true
+                    lineHandleAdornment.ZIndex = 2
+                    lineHandleAdornment.Parent = screenGui
+                    table.insert(tbl18, lineHandleAdornment)
+                    table.insert(arg.Instances, lineHandleAdornment)
+                end
+
+                for i = -1, 1, 2 do
+                    for i2 = -1, 1, 2 do
+                        fn26(Vector3.new(-n36.X, i * n36.Y, i2 * n36.Z), Vector3.new(n36.X, i * n36.Y, i2 * n36.Z))
+                        fn26(Vector3.new(i * n36.X, -n36.Y, i2 * n36.Z), Vector3.new(i * n36.X, n36.Y, i2 * n36.Z))
+                        fn26(Vector3.new(i * n36.X, i2 * n36.Y, -n36.Z), Vector3.new(i * n36.X, i2 * n36.Y, n36.Z))
+                    end
+                end
+
+                local size = adornee.Size
+                boxHandleAdornment.Adornee = adornee
+                boxHandleAdornment.Size = size
+                boxHandleAdornment.AlwaysOnTop = true
+                boxHandleAdornment.ZIndex = 1
+                boxHandleAdornment.Parent = screenGui
+                arg.Parts[adornee] = { tbl18, boxHandleAdornment }
+                table.insert(arg.Instances, boxHandleAdornment)
+            end
+
+            tbl12.UpdateStickyESP = function(arg)
+                local v23 = tbl16.Stickies[arg]
+                local sticky = espConfig.Sticky
+                if not v23 then
+                    return
+                end
+
+                if not (arg.Parent and v23.StickyWeld.Parent) then
+                    return fn24(arg, v23)
+                end
+                local part1 = v23.StickyWeld.Part1
+                local character = LocalPlayer.Character
+                local flag12 = tbl8.StickyESP and part1 ~= nil
+
+                if flag12 then
+                    flag12 = not (character and part1:IsDescendantOf(character))
+                end
+
+                for k, part4 in pairs(v23.Parts) do
+                    if not k.Parent then
+                        v23.Parts[k] = nil
+                    else
+                        local visible = flag12 and k.Transparency < 1 and k.LocalTransparencyModifier < 1
+                        local v24 = part4[1]
+                        local v25 = part4[2]
+                        local visible2 = visible and sticky.OutlineTransparency < 1
+                        visible = visible and sticky.FillTransparency < 1
+
+                        for _, v26 in ipairs(v24) do
+                            if v26.Visible ~= visible2 then
+                                v26.Visible = visible2
+                            end
+
+                            if v26.Color3 ~= sticky.OutlineColor then
+                                v26.Color3 = sticky.OutlineColor
+                            end
+
+                            if v26.Transparency ~= sticky.OutlineTransparency then
+                                v26.Transparency = sticky.OutlineTransparency
+                            end
+
+                            if v26.Thickness ~= sticky.OutlineThickness then
+                                v26.Thickness = sticky.OutlineThickness
+                            end
+                        end
+
+                        if v25.Visible ~= visible then
+                            v25.Visible = visible
+                        end
+
+                        if v25.Color3 ~= sticky.FillColor then
+                            v25.Color3 = sticky.FillColor
+                        end
+
+                        if v25.Transparency ~= sticky.FillTransparency then
+                            v25.Transparency = sticky.FillTransparency
+                        end
+                    end
+                end
+            end
+
+            tbl12.CreateStickyESP = function(arg)
+                if tbl16.Stickies[arg] then
+                    return
+                end
+                local stickyPart = arg:WaitForChild("StickyPart", 0.15)
+                stickyPart = stickyPart and stickyPart:WaitForChild("StickyWeld", 0.15)
+                if not stickyPart or flag11 or not tbl8.StickyESP or not arg.Parent or tbl16.Stickies[arg] then
+                    return
+                end
+                local tbl18 = { StickyWeld = stickyPart, Parts = {}, Connections = {}, Instances = {} }
+                tbl16.Stickies[arg] = tbl18
+
+                for _, v23 in ipairs(tbl12.QueryDescendants(arg, "BasePart")) do
+                    fn25(tbl18, v23)
+                end
+
+                tbl18.Connections[1] = stickyPart:GetPropertyChangedSignal("Part1"):Connect(function()
+                    tbl12.UpdateStickyESP(arg)
+                end)
+
+                tbl18.Connections[2] = arg.AncestryChanged:Connect(function(child, parent2)
+                    if not parent2 then
+                        fn24(arg, tbl18)
+                    end
+                end)
+
+                tbl18.Connections[3] = stickyPart.Destroying:Connect(function()
+                    fn24(arg, tbl18)
+                end)
+
+                tbl18.Connections[4] = arg.DescendantAdded:Connect(function(descendant)
+                    fn25(tbl18, descendant)
+                    tbl12.UpdateStickyESP(arg)
+                end)
+
+                tbl12.UpdateStickyESP(arg)
+            end
+        end
+    end
+
+    do
+        local function fn25(arg, arg2)
+            fn21(tbl16.BlackHoles, arg, arg2)
+        end
+
+        tbl12.UpdateBlackHoleESP = function(arg)
+            local v23 = tbl16.BlackHoles[arg]
+            local blackhole = espConfig.Blackhole
+            if not v23 then
+                return
+            end
+
+            if not (arg.Parent and v23.Hole.Parent and v23.Highlight.Parent and v23.Billboard.Parent) then
+                return fn25(arg, v23)
+            end
+            v23.Highlight.FillColor = blackhole.FillColor
+            v23.Highlight.OutlineColor = blackhole.OutlineColor
+            v23.Highlight.FillTransparency = blackhole.FillTransparency
+            v23.Highlight.OutlineTransparency = blackhole.OutlineTransparency
+            v23.Highlight.Enabled = tbl8.BlackholeESP
+            v23.Billboard.StudsOffset = Vector3.new(0, blackhole.NameYOffset, 0)
+            v23.Billboard.Enabled = tbl8.BlackholeESP and blackhole.NameEnabled
+            v23.Label.TextSize = blackhole.NameSize
+            v23.Label.TextColor3 = blackhole.NameColor
+            v23.Label.TextTransparency = blackhole.NameTransparency
+            v23.Label.TextStrokeColor3 = blackhole.NameOutlineColor
+            v23.Label.TextStrokeTransparency = blackhole.NameOutlineTransparency
+            v23.Label.FontFace = tbl12.GetFont(blackhole.NameFont)
+        end
+
+        tbl12.CreateBlackHoleESP = function(arg, arg2)
+            if flag11 or not arg then
+                return
+            end
+
+            if tbl16.BlackHoles[arg] then
+                return tbl16.BlackHoles[arg]
+            end
+            local hole = arg:WaitForChild("Hole", 1.5)
+            if not hole then
+                return
+            end
+            local clone = highlight:Clone()
+            clone.Name = "Blackhole"
+            clone.Adornee = hole
+            clone.Parent = hole
+            local billboardGui = Instance.new("BillboardGui")
+            billboardGui.Name = "BlackholeName"
+            billboardGui.Enabled = false
+            billboardGui.Size = UDim2.fromOffset(220, 60)
+            billboardGui.SizeOffset = Vector2.new(0, 0.5)
+            billboardGui.StudsOffset = Vector3.new(0, 5, 0)
+            billboardGui.AlwaysOnTop = true
+            billboardGui.Adornee = hole
+            billboardGui.Parent = screenGui
+            local textLabel = Instance.new("TextLabel")
+            textLabel.Name = "Label"
+            textLabel.BackgroundTransparency = 1
+            textLabel.Size = UDim2.fromScale(1, 1)
+            textLabel.TextStrokeTransparency = 0
+            textLabel.TextXAlignment = Enum.TextXAlignment.Center
+            textLabel.TextYAlignment = Enum.TextYAlignment.Center
+            textLabel.Text = "Kicked: " .. tbl12.FormatPlayer(arg2, true)
+            textLabel.Parent = billboardGui
+
+            local tbl18 = {
+                Hole = hole,
+                Player = arg2,
+                Highlight = clone,
+                Billboard = billboardGui,
+                Label = textLabel,
+                Connections = {},
+                Instances = { billboardGui, clone },
+            }
+
+            tbl16.BlackHoles[arg] = tbl18
+
+            tbl18.Connections[1] = arg.AncestryChanged:Connect(function(child, parent2)
+                if not parent2 then
+                    fn25(arg, tbl18)
+                end
+            end)
+
+            tbl12.UpdateBlackHoleESP(arg)
+            return tbl18
+        end
+
+        tbl12.RefreshESP = function(arg)
+            task.spawn(function()
+                if arg == "Player" then
+                    for _, v23 in ipairs(tbl7.PlayerList) do
+                        if v23 ~= LocalPlayer then
+                            tbl12.CreatePlayerESP(v23)
+                        end
+                    end
+                elseif arg == "Server" then
+                    for k in pairs(tbl7.PCLDParts) do
+                        if not k.Parent or k.Name ~= "PlayerCharacterLocationDetector" then
+                            tbl7.PCLDParts[k] = nil
+                        elseif not tbl12.IsWaitingPCLD(k) then
+                            tbl12.CreatePCLDESP(k)
+                        end
+                    end
+                elseif arg == "Sticky" then
+                    for _, v23 in ipairs(tbl12.QueryDescendants(Workspace, "BasePart#StickyPart")) do
+                        if v23.Parent then
+                            tbl12.CreateStickyESP(v23.Parent)
+                        end
+                    end
+                end
+
+                tbl12.UpdateESP(arg)
+            end)
+        end
+
+        tbl12.UpdateESP = function(arg)
+            local v23 = espConfig[arg]
+            if not v23 then
+                return
+            end
+
+            for k in pairs(v23.Objects) do
+                if arg == "Player" then
+                    tbl12.UpdatePlayerESP(k)
+                elseif arg == "Server" then
+                    tbl12.UpdatePCLDESP(k)
+                elseif arg == "Sticky" then
+                    tbl12.UpdateStickyESP(k)
+                elseif arg == "Blackhole" then
+                    tbl12.UpdateBlackHoleESP(k)
+                end
+            end
+        end
+
+        tbl12.UpdateSmoothPCLD = function()
+            local now3 = tick()
+
+            for k in pairs(tbl17) do
+                if k.Moving and k.Part.Parent and k.Clone.Parent then
+                    local n36 = math.clamp((now3 - k.StartedAt) / k.Duration, 0, 1)
+                    k.Clone.CFrame = k.From:Lerp(k.Target, n36)
+
+                    if n36 >= 1 then
+                        k.Moving = false
+                        tbl17[k] = nil
+                    end
+                else
+                    tbl17[k] = nil
+                end
+            end
+
+            if not next(tbl17) then
+                tbl12.SetSmoothPCLDConnection()
+            end
+        end
+
+        tbl12.SetSmoothPCLDConnection = function()
+            if not tbl8.PCLDESP or not tbl8.SmoothPCLD then
+                for k in pairs(tbl17) do
+                    k.Moving = false
+                end
+
+                table.clear(tbl17)
+            end
+
+            tbl12.SetRuntimeConnection("SmoothPCLD", RunService.RenderStepped, tbl8.PCLDESP and tbl8.SmoothPCLD and next(tbl17) ~= nil, tbl12.UpdateSmoothPCLD)
+        end
+
+        tbl12.CleanupESP = function()
+            table.clear(tbl17)
+            tbl12.SetSmoothPCLDConnection()
+
+            for k in pairs(obj) do
+                tbl12.RemovePlayerESP(k)
+            end
+
+            for k, player in pairs(tbl16.Players) do
+                fn22(k, player)
+            end
+
+            for k, pclD in pairs(tbl16.PCLDs) do
+                fn23(k, pclD)
+            end
+
+            for k, sticky in pairs(tbl16.Stickies) do
+                fn24(k, sticky)
+            end
+
+            for k, blackHole in pairs(tbl16.BlackHoles) do
+                fn25(k, blackHole)
+            end
+        end
+    end
+end
+
+do
+    tbl12.SetCameraOcclusionMode = function(devCameraOcclusionMode)
+        if pcall(function()
+            LocalPlayer.DevCameraOcclusionMode = devCameraOcclusionMode
+        end) and LocalPlayer.DevCameraOcclusionMode == devCameraOcclusionMode then
+            return true
+        end
+        return sethiddenproperty and pcall(sethiddenproperty, LocalPlayer, "DevCameraOcclusionMode", devCameraOcclusionMode)
+    end
+
+    tbl12.SetCameraPopper = function(arg)
+        local states = tbl7.States
+        local cameraPopperPatch = states.CameraPopperPatch
+
+        if not arg then
+            if not cameraPopperPatch then
+                return true
+            end
+            local ok = pcall(cameraPopperPatch[1], cameraPopperPatch[2], cameraPopperPatch[3])
+
+            if ok then
+                states.CameraPopperPatch = nil
+            end
+
+            return ok
+        end
+
+        if cameraPopperPatch then
+            return true
+        end
+        local v22 = hookfunction or replaceclosure
+        local playerModule = LocalPlayer.PlayerScripts:FindFirstChild("PlayerModule")
+        playerModule = playerModule and playerModule:FindFirstChild("CameraModule")
+        playerModule = playerModule and playerModule:FindFirstChild("ZoomController")
+        playerModule = playerModule and playerModule:FindFirstChild("Popper")
+        if not v22 or not playerModule then
+            return false
+        end
+        local ok, result = pcall(require, playerModule)
+        if not ok or type(result) ~= "function" then
+            return false
+        end
+
+        local ok2, result2 = pcall(v22, result, function(arg2, arg3)
+            return arg3
+        end)
+
+        if ok2 then
+            states.CameraPopperPatch = { v22, result, result2 }
+        end
+
+        return ok2
+    end
+
+    tbl12.SetCameraNoclip = function(cameraNoclip)
+        local states = tbl7.States
+        tbl8.CameraNoclip = cameraNoclip
+        local v22 = cameraNoclip and tbl12.SetCameraPopper(true)
+
+        if cameraNoclip then
+            if states.CameraOcclusionMode == nil then
+                states.CameraOcclusionMode = LocalPlayer.DevCameraOcclusionMode
+            end
+
+            if not v22 then
+                tbl12.SetCameraOcclusionMode(Enum.DevCameraOcclusionMode.Invisicam)
+            end
+        end
+
+        tbl12.SetRuntimeConnection("CameraNoclip", LocalPlayer:GetPropertyChangedSignal("DevCameraOcclusionMode"), cameraNoclip and not v22, function()
+            if tbl8.CameraNoclip and LocalPlayer.DevCameraOcclusionMode ~= Enum.DevCameraOcclusionMode.Invisicam then
+                tbl12.SetCameraOcclusionMode(Enum.DevCameraOcclusionMode.Invisicam)
+            end
+        end)
+
+        if not cameraNoclip then
+            tbl12.SetCameraPopper(false)
+
+            if states.CameraOcclusionMode ~= nil then
+                tbl12.SetCameraOcclusionMode(states.CameraOcclusionMode)
+                states.CameraOcclusionMode = nil
+            end
+        end
+    end
+
+    tbl12.TweenFOV = function(arg, arg2)
+        if tween then
+            tween:Cancel()
+            tween = nil
+        end
+
+        local n36 = math.clamp(arg, 1, 120)
+        tween = TweenService:Create(currentCamera, TweenInfo.new(arg2 or 0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { FieldOfView = n36 })
+        tween:Play()
+        return tween
+    end
+
+    tbl12.SetFOV = function(arg, arg2)
+        if arg2 then
+            tbl9.ZoomFOV = math.clamp(arg, tbl9.ZoomMinFOV or 30, tbl9.ZoomMaxFOV or 120)
+            return tbl12.TweenFOV(tbl9.ZoomFOV, 0.2)
+        end
+        fieldOfView = math.clamp(arg, 30, 120)
+        if not tbl8.Zoom then
+            return tbl12.TweenFOV(fieldOfView, 0.25)
+        end
+    end
+end
+tbl12.AddRainbowToggle = function(arg, arg2, arg3, arg4)
+    local value = nil
+    local n36 = 0
+    local flag12 = false
+
+    arg:AddToggle(arg2, {
+        Text = arg3,
+        Default = false,
+        Callback = function(arg5)
+            if arg5 == flag12 then
+                return
+            end
+            flag12 = arg5
+            n36 = n36 + 1
+
+            if not arg5 then
+                if value and Options[arg4] then
+                    Options[arg4]:SetValue(value)
+                end
+
+                value = nil
+                return
+            end
+
+            value = Options[arg4] and Options[arg4].Value
+            local v22 = n36
+
+            task.spawn(function()
+                while n36 == v22 and Toggles[arg2] and Toggles[arg2].Value do
+                    if Options[arg4] then
+                        Options[arg4]:SetValue(Color3.fromHSV(os.clock() / 5 % 1, 1, 1))
+                    end
+
+                    task.wait(0.05)
+                end
+            end)
+        end,
+    })
+end
+local ftapNotify = function(arg, arg2, arg3, arg4, arg5)
+    if flag11 then return end
+    pcall(function()
+        Library:Notify({ Title = arg2 or "FTAP", Description = tostring(arg), Time = arg4 or 5 })
+    end)
+end
+tbl12.CreatePlayerDropdown = function(arg, arg2, arg3, arg4, arg5, arg6, arg7)
+    if not arg or not arg3 then
+        ftapNotify("Something went wrong, tell the owner about this notification.")
+        return
+    end
+    local flag12 = arg5 ~= false
+    local flag13 = arg4 ~= false
+    local tbl16 = { Dropdown = nil, Values = arg3, Selected = {}, Index = arg2, Multi = flag13 }
+
+    local v22 = arg:AddDropdown(arg2 .. "Dropdown", {
+        SpecialType = "Player",
+        Default = nil,
+        ExcludeLocalPlayer = true,
+        Multi = flag13,
+        AllowNull = true,
+        Searchable = true,
+        Text = arg7 or "Targets",
+        FormatListValue = tbl12.FormatPlayer,
+        FormatDisplayValue = tbl12.FormatPlayer,
+        EnablePlayerImages = true,
+        Callback = function(arg8)
+            table.clear(arg3)
+
+            if flag13 then
+                for k, v22 in pairs(arg8) do
+                    if not tbl12.IsProtectedPlayer(k) then
+                        arg3[k] = v22
+                    end
+                end
+            elseif arg8 and not tbl12.IsProtectedPlayer(arg8) then
+                arg3[arg8] = true
+            end
+
+            table.clear(tbl16.Selected)
+
+            if flag13 then
+                for k, v22 in pairs(arg8) do
+                    if not tbl12.IsProtectedPlayer(k) then
+                        tbl16.Selected[k] = v22
+                    end
+                end
+            elseif arg8 and not tbl12.IsProtectedPlayer(arg8) then
+                tbl16.Selected[arg8] = true
+            end
+
+            if arg6 then
+                arg6(arg8)
+            end
+        end,
+    })
+
+    tbl16.Dropdown = v22
+    table.insert(tbl7.PlayerDropdowns, tbl16)
+
+    local function fn21(arg8)
+        if tbl12.IsProtectedPlayer(arg8) then
+            return ftapNotify("This player has Resonance immunity.")
+        end
+
+        if not flag13 then
+            v22:SetValue(arg8)
+            local v23 = fn18
+            local str5 = ("Selected %* in %*!"):format(arg8.Name, arg2)
+            v23(str5)
+            return
+        end
+
+        local tbl17 = {}
+
+        for k, v23 in pairs(v22.Value) do
+            if k ~= arg8 then
+                tbl17[k] = v23
+            end
+        end
+
+        if not v22.Value[arg8] then
+            tbl17[arg8] = true
+            local v23 = fn18
+            local str5 = ("Selected %* in %*!"):format(arg8.Name, arg2)
+            v23(str5)
+        else
+            local v23 = fn18
+            local str5 = ("Deselected %* in %*!"):format(arg8.Name, arg2)
+            v23(str5)
+        end
+
+        v22:SetValue(tbl17)
+    end
+
+    if flag12 then
+        arg:AddLabel("Add To List"):AddKeyPicker(arg2 .. "DropdownST", {
+            Text = "Add To List",
+            Mode = "Press",
+            NoUI = true,
+            Callback = function()
+                local target = LocalPlayer:GetMouse().Target
+                if not target or not target.Parent then
+                    return
+                end
+                local v23 = Players:FindFirstChild(target.Parent.Name)
+                if not v23 then
+                    return
+                end
+                fn21(v23)
+            end,
+        })
+    end
+
+    return v22
+end
+
 local Window = Library:CreateWindow({
     Title = "ＦＴＡＰ",
     Footer = "ＦＴＡＰ",
@@ -4002,16 +5505,1318 @@ task.spawn(function()
 end)
 
 local Tabs = {
-    Home = Window:AddTab("Home", "house"),
-    Target = Window:AddTab("Tergit", "circle-dot"),
-    Fun = Window:AddTab("Fun", "smile"),
-    Lag = Window:AddTab("Lag", "activity"),
-    Anti = Window:AddTab("Anti", "shield"),
-    GrabControl = Window:AddTab("Grab Control", "hand"),
-    Pallets = Window:AddTab("Pallets", "package"),
-    FOX = Window:AddTab("FOX", "crosshair"),
-    Misc = Window:AddTab("Misc", "settings-2"),
+    Home = Window:AddTab("Home", "house", "Profile, statistics"),
+    Tergit = Window:AddTab("Tergit", "crosshair", "Single/multiple target actions"),
+    FOX = Window:AddTab("FOX", "focus", "Aimbot"),
+    Lag = Window:AddTab("Lag", "activity", "Lag and destruction"),
+    Anti = Window:AddTab("Anti", "shield", "Defense"),
+    Pallets = Window:AddTab("Pallets", "package", "Anti Fall"),
+    Gamepasses = Window:AddTab("Gamepasses", "dollar-sign", "Gamepass features"),
+    Visual = Window:AddTab("Visual", "eye", "Stuff only you can see"),
+    GrabControl = Window:AddTab("Grab Control", "hand", "Make figures out of players"),
+    Whitelist = Window:AddTab("Whitelist", "shield-check", "Whitelist and immunity"),
+    Misc = Window:AddTab("Misc", "settings-2", "Other things"),
 }
+
+do
+    local Whitelist = Tabs.Whitelist:AddLeftGroupbox("Whitelist", "shield-check")
+    local v20 = tbl12.CreatePlayerDropdown(Whitelist, "Whitelist", tbl7.Whitelisted)
+
+    local tbl16 = {}
+    local friendStatusChanged = nil
+
+    pcall(function()
+        friendStatusChanged = LocalPlayer.FriendStatusChanged
+    end)
+
+    local function fn21(arg, arg2)
+        if flag11 or not tbl8.AutoWhitelistFriends or arg == LocalPlayer or arg.Parent ~= Players or tbl12.IsProtectedPlayer(arg) then
+            return
+        end
+        local flag12 = v20.Value[arg] == true
+
+        if arg2 then
+            if flag12 then
+                return
+            end
+            tbl16[arg.UserId] = true
+        else
+            if not tbl16[arg.UserId] then
+                return
+            end
+            tbl16[arg.UserId] = nil
+            if not flag12 then
+                return
+            end
+        end
+
+        local tbl17 = {}
+
+        for k, v21 in pairs(v20.Value) do
+            if k ~= arg then
+                tbl17[k] = v21
+            end
+        end
+
+        if arg2 then
+            tbl17[arg] = true
+        end
+
+        v20:SetValue(tbl17)
+    end
+
+    local function fn22(arg)
+        if arg == LocalPlayer or arg.Parent ~= Players or not tbl8.AutoWhitelistFriends then
+            return
+        end
+        local ok, result = pcall(LocalPlayer.IsFriendsWith, LocalPlayer, arg.UserId)
+
+        if ok then
+            fn21(arg, result)
+        end
+    end
+
+    Whitelist:AddDivider("Settings")
+
+    Whitelist:AddToggle("AutoWhitelistFriends", {
+        Text = "Auto Whitelist Friends",
+        Default = false,
+        Tooltip = "Adds your friends to the whitelist",
+        Callback = function(autoWhitelistFriends)
+            if tbl8.AutoWhitelistFriends == autoWhitelistFriends then
+                return
+            end
+            tbl8.AutoWhitelistFriends = autoWhitelistFriends
+            tbl12.SetRuntimeConnection("AutoWhitelistFriends", Players.PlayerAdded, autoWhitelistFriends, fn22)
+
+            if friendStatusChanged then
+                pcall(tbl12.SetRuntimeConnection, "AutoWhitelistStatus", friendStatusChanged, autoWhitelistFriends, function(arg, arg2)
+                    if arg2 == Enum.FriendStatus.Friend or arg2 == Enum.FriendStatus.NotFriend then
+                        fn21(arg, arg2 == Enum.FriendStatus.Friend)
+                    end
+                end)
+            end
+
+            if not autoWhitelistFriends then
+                return
+            end
+
+            task.spawn(function()
+                for _, v21 in Players:GetPlayers() do
+                    if flag11 or not tbl8.AutoWhitelistFriends then
+                        return
+                    end
+                    fn22(v21)
+                end
+            end)
+        end,
+    })
+
+    Whitelist:AddToggle("WhitelistToggle", {
+        Text = "Toggle Whitelist",
+        Default = false,
+        Tooltip = "Prevents server-wide features from affecting people in the list above",
+        Callback = function(whitelistedBypass)
+            tbl8.WhitelistedBypass = whitelistedBypass
+        end,
+    })
+
+    local Immunity = Tabs.Whitelist:AddRightGroupbox("Immunity", "shield-user")
+    tbl12.CreatePlayerDropdown(Immunity, "Immunity", tbl7.ImmunePlayers)
+    Immunity:AddDivider("Modes")
+
+    Immunity:AddToggle("ImmunityAGToggle", {
+        Text = "Give Anti-Grab",
+        Default = false,
+        Tooltip = "Makes sure that selected players will not get grabbed",
+        Callback = function(arg)
+            tbl12.SetRuntimeToggle("ImmunityAntiGrab", arg)
+            tbl12.WakeRuntimeGate("ImmunityPosition")
+        end,
+    })
+
+    Immunity:AddToggle("ImmunityAKToggle", {
+        Text = "Give Anti-Kick",
+        Default = false,
+        Tooltip = "Makes sure that selected players will not get kicked",
+        Callback = function(arg)
+            tbl12.SetRuntimeToggle("ImmunityAntiKick", arg)
+        end,
+    })
+
+    Immunity:AddToggle("ImmunityAEToggle", {
+        Text = "Give Anti-Explosion",
+        Default = false,
+        Tooltip = "Restores selected players if an explosion moves them",
+        Callback = function(arg)
+            tbl12.SetRuntimeToggle("ImmunityAntiExplosion", arg)
+            tbl12.WakeRuntimeGate("ImmunityPosition")
+        end,
+    })
+
+    pcall(function() Toggles.WhitelistToggle:SetValue(true) end)
+    pcall(function() Toggles.AutoWhitelistFriends:SetValue(true) end)
+end
+
+do
+    local obj = setmetatable({}, { __mode = "k" })
+
+    local function fn21()
+        return tbl8.ImmunityAntiGrab or tbl8.ImmunityAntiExplosion
+    end
+
+    local function fn22(arg, arg2)
+        local tbl16 = obj[arg]
+
+        if not tbl16 or tbl16.Root ~= arg2 then
+            tbl16 = { Root = arg2, CFrame = arg2.CFrame }
+            obj[arg] = tbl16
+        end
+
+        return tbl16
+    end
+
+    local function fn23(arg)
+        local root = arg.Root
+        local cFrame2 = arg.CFrame
+        local restoring = arg.Restoring
+
+        if not restoring then
+            restoring = not (root and root.Parent and cFrame2)
+        end
+
+        if restoring then
+            return
+        end
+        arg.Restoring = true
+        arg.OwnGrab = true
+
+        task.spawn(function()
+            pcall(function()
+                if tbl12.SNO(root, 0.4) then
+                    for i = 1, 3 do
+                        if root.Parent then
+                            root.CFrame = cFrame2
+                            tbl12.ResetVelocity(root)
+                            RunService.Heartbeat:Wait()
+                        else
+                            break
+                        end
+                    end
+
+                    tbl12.RNO(root)
+                end
+            end)
+
+            arg.Restoring = false
+        end)
+    end
+
+    task.spawn(function()
+        while task.wait() do
+            if flag11 then
+                return
+            end
+
+            if not fn21() then
+                table.clear(obj)
+                if not tbl12.WaitForRuntimeCondition("ImmunityPosition", fn21) then
+                    return
+                end
+            end
+
+            for k in pairs(tbl7.ImmunePlayers) do
+                local head, v22, v23 = tbl12.Char(k)
+                head = head and head:FindFirstChild("Head")
+                head = head and head:FindFirstChild("PartOwner")
+                local value = head and head:IsA("StringValue") and head.Value
+                local inPlot2 = k:FindFirstChild("InPlot")
+
+                if v22 and v23 and v23.Health > 0 and inPlot2 and not inPlot2.Value then
+                    local v24 = fn22(k, v22)
+
+                    if value and value ~= "" then
+                        if value ~= LocalPlayer.Name and not v24.OwnGrab and not v24.Held and tbl8.ImmunityAntiGrab then
+                            v24.Held = true
+                            fn23(v24)
+                        end
+                    elseif v24.Held then
+                        local lockUntil = os.clock() + 0.35
+                        v24.Held = false
+                        v24.LockUntil = lockUntil
+                        fn23(v24)
+                    elseif v24.OwnGrab then
+                        if not v24.Restoring then
+                            v24.OwnGrab = nil
+                        end
+                    elseif os.clock() >= (v24.LockUntil or 0) and not v24.Restoring then
+                        v24.CFrame = v22.CFrame
+                    end
+                end
+            end
+
+            for k in pairs(obj) do
+                if not (k.Parent and tbl7.ImmunePlayers[k]) then
+                    obj[k] = nil
+                end
+            end
+        end
+    end)
+
+    Library:GiveSignal(Workspace.ChildAdded:Connect(function(child)
+        if flag11 or not tbl8.ImmunityAntiExplosion or not child:IsA("BasePart") or child.Name ~= "Part" then
+            return
+        end
+
+        for k in pairs(tbl7.ImmunePlayers) do
+            local v22, v23, v24 = tbl12.Char(k)
+            local inPlot2 = k:FindFirstChild("InPlot")
+
+            if v23 and v24 and v24.Health > 0 and inPlot2 and not inPlot2.Value and (child.Position - v23.Position).Magnitude <= 20 then
+                local v25 = fn22(k, v23)
+                v25.LockUntil = os.clock() + 0.5
+                fn23(v25)
+            end
+        end
+    end))
+end
+
+task.spawn(function()
+    while task.wait(0.03) do
+        if flag11 then
+            return
+        end
+
+        if not tbl8.ImmunityAntiKick then
+            for k, v22 in pairs(tbl7.ImmuneShurikens) do
+                tbl12.DestroyToy(v22)
+                tbl7.ImmuneShurikens[k] = nil
+            end
+
+            if not tbl12.WaitForRuntimeToggle("ImmunityAntiKick") then
+                return
+            end
+        end
+
+        for k in pairs(tbl7.ImmunePlayers) do
+            local v22, v23, v24 = tbl12.Char()
+            local v25, ragdollTouchedHitbox, v26 = tbl12.Char(k)
+            ragdollTouchedHitbox = ragdollTouchedHitbox and ragdollTouchedHitbox:FindFirstChild("RagdollTouchedHitbox")
+            local inPlot2 = k:FindFirstChild("InPlot")
+
+            if not (not v25 or not v23 or not v24 or v24.Health == 0 or not ragdollTouchedHitbox or inPlot2 and inPlot2.Value) then
+                local v27 = tbl7.ImmuneShurikens[k]
+                local stickyWeld = v27 and v27:FindFirstChild("StickyPart") and v27.StickyPart:FindFirstChild("StickyWeld")
+
+                if not (stickyWeld and stickyWeld.Part1 == ragdollTouchedHitbox) then
+                    tbl12.DestroyToy(tbl7.ImmuneShurikens[k])
+                    local NinjaShuriken = tbl12.SpawnToy("NinjaShuriken")
+                    local stickyPart = NinjaShuriken and NinjaShuriken:WaitForChild("StickyPart", 1.5)
+                    local stickyWeld2 = stickyPart and stickyPart:WaitForChild("StickyWeld", 1.5)
+
+                    if not (stickyPart and stickyWeld2) or not tbl12.SNO(stickyPart) then
+                        tbl12.DestroyToy(NinjaShuriken)
+                    else
+                        task.spawn(function()
+                            local touchInterest = stickyPart:WaitForChild("TouchInterest", 2.5)
+
+                            if touchInterest then
+                                touchInterest:Destroy()
+                            end
+                        end)
+
+                        if StickyPartEvent then
+                            StickyPartEvent:FireServer(stickyPart, ragdollTouchedHitbox, CFrame.new(0, -0.3, 0) * CFrame.Angles(1.5707963267948966, 0, 0))
+                        end
+                        local now3 = tick()
+
+                        while true do
+                            RunService.Heartbeat:Wait()
+                            if stickyWeld2.Part1 == ragdollTouchedHitbox or not stickyWeld2.Parent or not ragdollTouchedHitbox.Parent or not v26.Parent or v26.Health == 0 or tick() - now3 > 0.5 then
+                                break
+                            end
+                        end
+
+                        tbl7.ImmuneShurikens[k] = NinjaShuriken
+                    end
+                end
+            end
+        end
+    end
+end)
+do
+    local espConfig = tbl7.ESPConfig
+
+    local function fn21(arg, arg2, arg3)
+        espConfig[arg][arg2] = arg3
+        tbl12.UpdateESP(arg)
+    end
+
+do
+    local bhBox = Tabs.Visual:AddLeftGroupbox("Blackhole Textures")
+    local bhNames = {
+        "Void", "Dark Void", "Sand Storm", "Realistic Blackhole",
+        "Blackhole-1", "Blackhole-2", "Blackhole-4",
+        "tanpopo black hole3",
+        "tanpopo black hole4", "tanpopo black hole7",
+        "Random",
+    }
+    local bhImages = {
+        Void = "circle",
+        ["Dark Void"] = "circle-dot",
+        ["Sand Storm"] = "wind",
+        ["Realistic Blackhole"] = "disc",
+        ["Blackhole-1"] = "orbit",
+        ["Blackhole-2"] = "circle-dashed",
+        ["Blackhole-4"] = "loader",
+        ["tanpopo black hole3"] = "sparkles",
+        ["tanpopo black hole4"] = "disc",
+        ["tanpopo black hole7"] = "moon",
+        Random = "shuffle",
+    }
+    bhBox:AddDropdown("SelectBlackhole", {
+        Text = "Blackhole Type",
+        Values = bhNames,
+        ValueImages = bhImages,
+        Default = "Void",
+        Searchable = true,
+        Callback = function(v)
+            if type(v) == "string" then
+                SelectedBHTexture = v
+            end
+        end,
+    })
+    bhBox:AddToggle("KickTextureToggle", {
+        Text = "Kick Texture",
+        Default = false,
+        Tooltip = "ON = Silent Target Custom Blackhole · selected texture applies to Hole",
+        Callback = function(v)
+            tbl8.KickTexture = v
+            if v then
+                startKickTextureLoop()
+            else
+                stopKickTextureLoop()
+            end
+        end,
+    })
+    bhBox:AddButton({
+        Text = "Preview Texture",
+        Func = function()
+            spawnBHPreview(SelectedBHTexture)
+        end,
+    })
+    bhBox:AddButton({
+        Text = "Clear Preview",
+        Func = function()
+            clearBHVisuals()
+        end,
+    })
+    bhBox:AddInput("BlackholeAssetInput", {
+        Text = "Custom Asset ID",
+        Default = "",
+        Numeric = true,
+        Finished = true,
+        Placeholder = "Asset ID...",
+        Callback = function(val)
+            local id = tostring(val or ""):gsub("%D", "")
+            if #id >= 5 then
+                BlackholeTextures[id] = id
+                SelectedBHTexture = id
+            end
+        end,
+    })
+
+end
+
+    local esp = Tabs.Visual:AddRightTabbox("ESP")
+    local TogglesTab = esp:AddTab("Toggles", "toggle-right")
+
+    TogglesTab:AddToggle("PlrESPT", {
+        Text = "Player ESP",
+        Default = false,
+        Callback = function(playerESP)
+            tbl8.PlayerESP = playerESP
+            tbl12.UpdateESP("Player")
+
+            if playerESP then
+                tbl12.RefreshESP("Player")
+            end
+        end,
+    })
+
+    Toggles.PlrESPT:AddColorPicker("HighlightFill", {
+        Default = espConfig.Player.FillColor,
+        Title = "Fill Color",
+        Callback = function(arg)
+            fn21("Player", "FillColor", arg)
+        end,
+    })
+
+    Toggles.PlrESPT:AddColorPicker("HighlightOutline", {
+        Default = espConfig.Player.OutlineColor,
+        Title = "Outline Color",
+        Callback = function(arg)
+            fn21("Player", "OutlineColor", arg)
+        end,
+    })
+
+    Toggles.PlrESPT:AddColorPicker("NameEspFill", {
+        Default = espConfig.Player.NameColor,
+        Title = "Name Color",
+        Callback = function(arg)
+            fn21("Player", "NameColor", arg)
+        end,
+    })
+
+    Toggles.PlrESPT:AddColorPicker("NameOutline", {
+        Default = espConfig.Player.NameOutlineColor,
+        Title = "Name Outline",
+        Callback = function(arg)
+            fn21("Player", "NameOutlineColor", arg)
+        end,
+    })
+
+    TogglesTab:AddToggle("PCLDESPT", {
+        Text = "Server ESP [PCLD]",
+        Default = false,
+        Callback = function(arg)
+            tbl12.SetRuntimeToggle("PCLDESP", arg)
+            tbl12.WakeRuntimeGate("PCLDTracking")
+            tbl12.SetSmoothPCLDConnection()
+            tbl12.UpdateESP("Server")
+
+            if arg then
+                tbl12.RefreshESP("Server")
+                task.defer(tbl12.SnapPCLDESP)
+            end
+        end,
+    })
+
+    Toggles.PCLDESPT:AddColorPicker("PCLDFill", {
+        Default = espConfig.Server.FillColor,
+        Title = "Fill Color",
+        Callback = function(arg)
+            fn21("Server", "FillColor", arg)
+        end,
+    })
+
+    Toggles.PCLDESPT:AddColorPicker("PCLDOutline", {
+        Default = espConfig.Server.OutlineColor,
+        Title = "Outline Color",
+        Callback = function(arg)
+            fn21("Server", "OutlineColor", arg)
+        end,
+    })
+
+    Toggles.PCLDESPT:AddColorPicker("PCLDNameEspFill", {
+        Default = espConfig.Server.NameColor,
+        Title = "Name Color",
+        Callback = function(arg)
+            fn21("Server", "NameColor", arg)
+        end,
+    })
+
+    Toggles.PCLDESPT:AddColorPicker("PCLDNameOutline", {
+        Default = espConfig.Server.NameOutlineColor,
+        Title = "Name Outline",
+        Callback = function(arg)
+            fn21("Server", "NameOutlineColor", arg)
+        end,
+    })
+
+    TogglesTab:AddToggle("StickyESPT", {
+        Text = "Sticky ESP",
+        Default = false,
+        Callback = function(stickyESP)
+            tbl8.StickyESP = stickyESP
+            tbl12.UpdateESP("Sticky")
+
+            if stickyESP then
+                tbl12.RefreshESP("Sticky")
+            end
+        end,
+    })
+
+    Toggles.StickyESPT:AddColorPicker("StickyFill", {
+        Default = espConfig.Sticky.FillColor,
+        Title = "Fill Color",
+        Callback = function(arg)
+            fn21("Sticky", "FillColor", arg)
+        end,
+    })
+
+    Toggles.StickyESPT:AddColorPicker("StickyOutline", {
+        Default = espConfig.Sticky.OutlineColor,
+        Title = "Outline Color",
+        Callback = function(arg)
+            fn21("Sticky", "OutlineColor", arg)
+        end,
+    })
+
+    TogglesTab:AddToggle("BlackholeESPT", {
+        Text = "Blackhole ESP",
+        Default = false,
+        Callback = function(blackholeESP)
+            tbl8.BlackholeESP = blackholeESP
+            tbl12.UpdateESP("Blackhole")
+        end,
+    })
+
+    Toggles.BlackholeESPT:AddColorPicker("BlackholeFill", {
+        Default = espConfig.Blackhole.FillColor,
+        Title = "Fill Color",
+        Callback = function(arg)
+            fn21("Blackhole", "FillColor", arg)
+        end,
+    })
+
+    Toggles.BlackholeESPT:AddColorPicker("BlackholeOutline", {
+        Default = espConfig.Blackhole.OutlineColor,
+        Title = "Outline Color",
+        Callback = function(arg)
+            fn21("Blackhole", "OutlineColor", arg)
+        end,
+    })
+
+    Toggles.BlackholeESPT:AddColorPicker("BlackholeNameFill", {
+        Default = espConfig.Blackhole.NameColor,
+        Title = "Name Color",
+        Callback = function(arg)
+            fn21("Blackhole", "NameColor", arg)
+        end,
+    })
+
+    Toggles.BlackholeESPT:AddColorPicker("BlackholeNameOutline", {
+        Default = espConfig.Blackhole.NameOutlineColor,
+        Title = "Name Outline",
+        Callback = function(arg)
+            fn21("Blackhole", "NameOutlineColor", arg)
+        end,
+    })
+
+    local ConfigTab = esp:AddTab("Settings", "settings")
+
+    ConfigTab:AddDropdown("EspConfDD", {
+        Values = { "Player ESP", "Server ESP", "Sticky ESP", "Blackhole ESP" },
+        Default = 1,
+        Multi = false,
+        Text = "Select which to configure",
+    })
+
+    ConfigTab:AddDivider()
+    local v20 = ConfigTab:AddDependencyBox()
+    v20:SetupDependencies({ { Options.EspConfDD, "Player ESP" } })
+    v20:AddDivider("Highlight")
+
+    v20:AddToggle("PlayerHighlightEnabled", {
+        Text = "Enabled",
+        Default = espConfig.Player.HighlightEnabled,
+        Callback = function(arg)
+            fn21("Player", "HighlightEnabled", arg)
+        end,
+    })
+
+    v20:AddSlider("PlayerFillTrans", {
+        Text = "Fill Transparency",
+        Default = espConfig.Player.FillTransparency,
+        Min = 0,
+        Max = 1,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Player", "FillTransparency", arg)
+        end,
+    })
+
+    v20:AddSlider("PlayerOutlTrans", {
+        Text = "Outline Transparency",
+        Default = espConfig.Player.OutlineTransparency,
+        Min = 0,
+        Max = 1,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Player", "OutlineTransparency", arg)
+        end,
+    })
+
+    tbl12.AddRainbowToggle(v20, "PlayerFillRainbow", "Rainbow Fill", "HighlightFill")
+    tbl12.AddRainbowToggle(v20, "PlayerOutlineRainbow", "Rainbow Outline", "HighlightOutline")
+    local v21 = ConfigTab:AddDependencyBox()
+    v21:SetupDependencies({ { Options.EspConfDD, "Player ESP" } })
+    v21:AddDivider("Name")
+
+    v21:AddToggle("NameESPEnabled", {
+        Text = "Enabled",
+        Default = true,
+        Callback = function(arg)
+            fn21("Player", "NameEnabled", arg)
+        end,
+    })
+
+    v21:AddDropdown("FFNameESP", {
+        Values = tbl7.ESPFonts,
+        Default = 2,
+        Multi = false,
+        Text = "Font Face",
+        Callback = function(arg)
+            local value = Toggles.BoldToggleFF and Toggles.BoldToggleFF.Value
+            local str5
+
+            if value then
+                str5 = "|Bold"
+            else
+                str5 = ""
+            end
+
+            fn21("Player", "NameFont", arg .. str5)
+        end,
+    })
+
+    v21:AddToggle("BoldToggleFF", {
+        Text = "Bold?",
+        Default = true,
+        Callback = function(arg)
+            local value
+
+            if Options.FFNameESP then
+                value = Options.FFNameESP.Value
+            else
+                value = "Arial"
+            end
+
+            local str5
+
+            if arg then
+                str5 = "|Bold"
+            else
+                str5 = ""
+            end
+
+            fn21("Player", "NameFont", value .. str5)
+        end,
+    })
+
+    v21:AddToggle("NameShowIconToggle", {
+        Text = "Show Icon",
+        Default = espConfig.Player.NameShowIcon,
+        Callback = function(arg)
+            fn21("Player", "NameShowIcon", arg)
+        end,
+    })
+
+    tbl12.AddRainbowToggle(v21, "NameFillRainbow", "Rainbow Name", "NameEspFill")
+    tbl12.AddRainbowToggle(v21, "NameOutlineRainbow", "Rainbow Outline", "NameOutline")
+
+    v21:AddSlider("NameOutlTrans", {
+        Text = "Outline Transparency",
+        Default = espConfig.Player.NameOutlineTransparency,
+        Min = 0,
+        Max = 1,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Player", "NameOutlineTransparency", arg)
+        end,
+    })
+
+    v21:AddSlider("NameESize", {
+        Text = "Size",
+        Default = espConfig.Player.NameSize,
+        Min = 3,
+        Max = 30,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Player", "NameSize", arg)
+        end,
+    })
+
+    v21:AddSlider("NameYOffsetSlider", {
+        Text = "Vertical Offset",
+        Default = espConfig.Player.NameYOffset,
+        Min = 0,
+        Max = 5,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Player", "NameYOffset", arg)
+        end,
+    })
+
+    local v22 = ConfigTab:AddDependencyBox()
+    v22:SetupDependencies({ { Options.EspConfDD, "Server ESP" } })
+
+    v22:AddToggle("SmoothPCLD", {
+        Text = "Smooth Movement",
+        Default = true,
+        Callback = function(smoothPCLD)
+            tbl8.SmoothPCLD = smoothPCLD
+            tbl12.SetSmoothPCLDConnection()
+
+            if not smoothPCLD then
+                tbl12.SnapPCLDESP()
+            end
+        end,
+    })
+
+    v22:AddDivider("Highlight")
+
+    v22:AddSlider("PCLDFillTrans", {
+        Text = "Fill Transparency",
+        Default = espConfig.Server.FillTransparency,
+        Min = 0,
+        Max = 1,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Server", "FillTransparency", arg)
+        end,
+    })
+
+    v22:AddSlider("PCLDOutlTrans", {
+        Text = "Outline Transparency",
+        Default = espConfig.Server.OutlineTransparency,
+        Min = 0,
+        Max = 1,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Server", "OutlineTransparency", arg)
+        end,
+    })
+
+    v22:AddSlider("PCLDOutlThick", {
+        Text = "Outline Thickness",
+        Default = espConfig.Server.OutlineThickness,
+        Min = 0,
+        Max = 1,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Server", "OutlineThickness", arg)
+        end,
+    })
+
+    tbl12.AddRainbowToggle(v22, "PCLDFillRainbow", "Rainbow Fill", "PCLDFill")
+    tbl12.AddRainbowToggle(v22, "PCLDOutlineRainbow", "Rainbow Outline", "PCLDOutline")
+    v22:AddDivider("Owner Name")
+
+    v22:AddToggle("PCLDNameEnabled", {
+        Text = "Enabled",
+        Default = espConfig.Server.NameEnabled,
+        Callback = function(arg)
+            fn21("Server", "NameEnabled", arg)
+        end,
+    })
+
+    v22:AddDropdown("FFPCLDNameESP", {
+        Values = tbl7.ESPFonts,
+        Default = 2,
+        Multi = false,
+        Text = "Font Face",
+        Callback = function(arg)
+            local value = Toggles.BoldTogglePCLDFF and Toggles.BoldTogglePCLDFF.Value
+            local str5
+
+            if value then
+                str5 = "|Bold"
+            else
+                str5 = ""
+            end
+
+            fn21("Server", "NameFont", arg .. str5)
+        end,
+    })
+
+    v22:AddToggle("BoldTogglePCLDFF", {
+        Text = "Bold?",
+        Default = false,
+        Callback = function(arg)
+            local value
+
+            if Options.FFPCLDNameESP then
+                value = Options.FFPCLDNameESP.Value
+            else
+                value = "Arial"
+            end
+
+            local str5
+
+            if arg then
+                str5 = "|Bold"
+            else
+                str5 = ""
+            end
+
+            fn21("Server", "NameFont", value .. str5)
+        end,
+    })
+
+    tbl12.AddRainbowToggle(v22, "PCLDNameFillRainbow", "Rainbow Name", "PCLDNameEspFill")
+    tbl12.AddRainbowToggle(v22, "PCLDNameOutlineRainbow", "Rainbow Outline", "PCLDNameOutline")
+
+    v22:AddSlider("PCLDNameOutlTrans", {
+        Text = "Name Outline Transparency",
+        Default = espConfig.Server.NameOutlineTransparency,
+        Min = 0,
+        Max = 1,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Server", "NameOutlineTransparency", arg)
+        end,
+    })
+
+    v22:AddSlider("PCLDOwnerDistance", {
+        Text = "Show When Away",
+        Default = espConfig.Server.NameDistance,
+        Min = 5,
+        Max = 100,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Server", "NameDistance", arg)
+        end,
+    })
+
+    v22:AddSlider("PCLDNameSize", {
+        Text = "Name Size",
+        Default = espConfig.Server.NameSize,
+        Min = 6,
+        Max = 30,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Server", "NameSize", arg)
+        end,
+    })
+
+    v22:AddSlider("PCLDNameYOffset", {
+        Text = "Name Offset",
+        Default = espConfig.Server.NameYOffset,
+        Min = 0,
+        Max = 8,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Server", "NameYOffset", arg)
+        end,
+    })
+
+    local v23 = ConfigTab:AddDependencyBox()
+    v23:SetupDependencies({ { Options.EspConfDD, "Sticky ESP" } })
+
+    v23:AddSlider("StickyFillTrans", {
+        Text = "Fill Transparency",
+        Default = espConfig.Sticky.FillTransparency,
+        Min = 0,
+        Max = 1,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Sticky", "FillTransparency", arg)
+        end,
+    })
+
+    v23:AddSlider("StickyOutlTrans", {
+        Text = "Outline Transparency",
+        Default = espConfig.Sticky.OutlineTransparency,
+        Min = 0,
+        Max = 1,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Sticky", "OutlineTransparency", arg)
+        end,
+    })
+
+    v23:AddSlider("StickyOutlThick", {
+        Text = "Outline Thickness",
+        Default = espConfig.Sticky.OutlineThickness,
+        Min = 1,
+        Max = 10,
+        Rounding = 0,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Sticky", "OutlineThickness", arg)
+        end,
+    })
+
+    tbl12.AddRainbowToggle(v23, "StickyFillRainbow", "Rainbow Fill", "StickyFill")
+    tbl12.AddRainbowToggle(v23, "StickyOutlineRainbow", "Rainbow Outline", "StickyOutline")
+    local v24 = ConfigTab:AddDependencyBox()
+    v24:SetupDependencies({ { Options.EspConfDD, "Blackhole ESP" } })
+    v24:AddDivider("Highlight")
+
+    v24:AddSlider("BlackholeFillTrans", {
+        Text = "Fill Transparency",
+        Default = espConfig.Blackhole.FillTransparency,
+        Min = 0,
+        Max = 1,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Blackhole", "FillTransparency", arg)
+        end,
+    })
+
+    v24:AddSlider("BlackholeOutlTrans", {
+        Text = "Outline Transparency",
+        Default = espConfig.Blackhole.OutlineTransparency,
+        Min = 0,
+        Max = 1,
+        Rounding = 2,
+        Compact = true,
+        Callback = function(arg)
+            fn21("Blackhole", "OutlineTransparency", arg)
+        end,
+    })
+
+    tbl12.AddRainbowToggle(v24, "BlackholeFillRainbow", "Rainbow Fill", "BlackholeFill")
+    tbl12.AddRainbowToggle(v24, "BlackholeOutlineRainbow", "Rainbow Outline", "BlackholeOutline")
+    v24:AddDivider("Text")
+
+    v24:AddDropdown("FFBHESP", {
+        Values = tbl7.ESPFonts,
+        Default = 2,
+        Multi = false,
+        Text = "Font Face",
+        Callback = function(arg)
+            local value = Toggles.BoldToggleFF2 and Toggles.BoldToggleFF2.Value
+            local str5
+
+            if value then
+                str5 = "|Bold"
+            else
+                str5 = ""
+            end
+
+            fn21("Blackhole", "NameFont", arg .. str5)
+        end,
+    })
+
+    v24:AddToggle("BoldToggleFF2", {
+        Text = "Bold?",
+        Default = false,
+        Callback = function(arg)
+            local value
+
+            if Options.FFBHESP then
+                value = Options.FFBHESP.Value
+            else
+                value = "Arial"
+            end
+
+            local str5
+
+            if arg then
+                str5 = "|Bold"
+            else
+                str5 = ""
+            end
+
+            fn21("Blackhole", "NameFont", value .. str5)
+        end,
+    })
+
+    local Camera = Tabs.Visual:AddRightGroupbox("Camera", "camera")
+
+    Camera:AddToggle("DisableBlurT", {
+        Text = "Disable Ragdoll Blur",
+        Default = false,
+        Callback = function(arg)
+            local blur = currentCamera:FindFirstChild("Blur")
+
+            if blur then
+                blur.Enabled = not arg
+            end
+        end,
+    })
+
+    Camera:AddDivider()
+
+    Camera:AddToggle("ThirdpersonT", {
+        Text = "Third Person",
+        Default = false,
+        Callback = function(arg)
+            if arg then
+                LocalPlayer.CameraMode = "Classic"
+                LocalPlayer.CameraMaxZoomDistance = math.huge
+                LocalPlayer.CameraMinZoomDistance = 20
+                LocalPlayer.CameraMinZoomDistance = 0.5
+            else
+                LocalPlayer.CameraMode = "LockFirstPerson"
+            end
+        end,
+    }):AddKeyPicker("ThirdPersonK", {
+        Text = "Third Person",
+        Default = "Three",
+        Mode = "Toggle",
+        NoUI = false,
+        SyncToggleState = true,
+    })
+
+    Camera:AddToggle("CameraNoclip", { Text = "Camera Noclip", Default = false, Callback = tbl12.SetCameraNoclip })
+
+    Camera:AddSlider("FOVsl", {
+        Text = "FOV",
+        Default = 70,
+        Min = 30,
+        Max = 120,
+        Callback = function(arg)
+            tbl12.SetFOV(arg, false)
+        end,
+    })
+end
+
+do
+    local Gamepasses = Tabs.Gamepasses:AddLeftTabbox("Gamepasses")
+    local GamepassesTab = Gamepasses:AddTab("Gamepasses", "dollar-sign")
+    local tbl16 = { Enabled = false }
+
+    GamepassesTab:AddToggle("FartherReach", {
+        Text = "Further Reach Line",
+        Default = false,
+        Tooltip = "Increases your reach",
+        Callback = function(arg)
+            local flag12 = arg and not flag11
+            if tbl16.Enabled == flag12 then
+                return
+            end
+
+            if flag12 then
+                local gamepassEvents = ReplicatedStorage:FindFirstChild("GamepassEvents")
+                local menuToys = ReplicatedStorage:FindFirstChild("MenuToys")
+                local furtherReachBoughtNotifier = gamepassEvents and gamepassEvents:FindFirstChild("FurtherReachBoughtNotifier")
+                local limitedTimeToyEvent = menuToys and menuToys:FindFirstChild("LimitedTimeToyEvent")
+                local fartherReach = LocalPlayer:FindFirstChild("FartherReach")
+                if not (furtherReachBoughtNotifier and furtherReachBoughtNotifier:IsA("RemoteEvent") and limitedTimeToyEvent and limitedTimeToyEvent:IsA("RemoteEvent")) or fartherReach and not fartherReach:IsA("BoolValue") then
+                    Toggles.FartherReach:SetValue(false)
+                    return ftapNotify("Further Reach is unavailable: required game objects are missing or invalid.")
+                end
+                tbl16.Enabled = true
+                tbl16.Notifier = furtherReachBoughtNotifier
+                tbl16.Event = limitedTimeToyEvent
+                tbl16.Events = gamepassEvents
+                tbl16.Toys = menuToys
+                local boolValue = fartherReach or Instance.new("BoolValue")
+                local savedValue = fartherReach and fartherReach.Value
+                tbl16.Line = boolValue
+                tbl16.LineValue = savedValue
+                tbl16.Line.Name = "FartherReach"
+                tbl16.Line.Value = true
+                tbl16.Line.Parent = LocalPlayer
+                furtherReachBoughtNotifier.Parent = Workspace
+                limitedTimeToyEvent.Name = "FurtherReachBoughtNotifier"
+                limitedTimeToyEvent.Parent = gamepassEvents
+                local connection = nil
+
+                local function fn21(character)
+                    if not connection.Connected or flag11 then
+                        return
+                    end
+                    local grabbingScript = character and character:WaitForChild("GrabbingScript", 5)
+                    if not (connection.Connected and not flag11 and character == LocalPlayer.Character and grabbingScript and grabbingScript.Parent == character and grabbingScript:IsA("LocalScript")) then
+                        return
+                    end
+
+                    if tbl16.Script then
+                        tbl16.Script:Disconnect()
+                    end
+
+                    local function fn22()
+                        if connection.Connected and not flag11 and character == LocalPlayer.Character and grabbingScript.Parent == character and grabbingScript.Enabled and limitedTimeToyEvent.Parent then
+                            limitedTimeToyEvent:FireServer()
+                        end
+                    end
+
+                    grabbingScript.Enabled = false
+                    grabbingScript.Enabled = true
+
+                    tbl16.Script = grabbingScript:GetPropertyChangedSignal("Enabled"):Connect(function()
+                        if grabbingScript.Enabled then
+                            task.delay(1, fn22)
+                        end
+                    end)
+
+                    task.delay(1, fn22)
+                end
+
+                connection = LocalPlayer.CharacterAdded:Connect(fn21)
+                tbl16.Connection = connection
+                task.spawn(fn21, LocalPlayer.Character)
+            else
+                tbl16.Enabled = false
+
+                if tbl16.Connection then
+                    tbl16.Connection:Disconnect()
+                end
+
+                if tbl16.Script then
+                    tbl16.Script:Disconnect()
+                end
+
+                if tbl16.Line and tbl16.Line.Parent then
+                    if tbl16.LineValue == nil then
+                        tbl16.Line:Destroy()
+                    else
+                        tbl16.Line.Value = tbl16.LineValue
+                    end
+                end
+
+                if tbl16.Event and tbl16.Event.Parent and tbl16.Toys.Parent then
+                    local event = tbl16.Event
+                    local toys = tbl16.Toys
+                    tbl16.Event.Name = "LimitedTimeToyEvent"
+                    event.Parent = toys
+                end
+
+                if tbl16.Notifier and tbl16.Notifier.Parent and tbl16.Events.Parent then
+                    tbl16.Notifier.Parent = tbl16.Events
+                end
+
+                tbl16.Connection = nil
+                tbl16.Script = nil
+                tbl16.Line = nil
+                tbl16.Event = nil
+                tbl16.Notifier = nil
+                local grabbingScript = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("GrabbingScript")
+
+                if grabbingScript and grabbingScript:IsA("LocalScript") then
+                    grabbingScript.Enabled = false
+                    grabbingScript.Enabled = true
+                end
+            end
+
+            local grabParts = Workspace:FindFirstChild("GrabParts")
+
+            if grabParts then
+                grabParts:Destroy()
+            end
+        end,
+    })
+
+    GamepassesTab:AddToggle("GradientLineT", {
+        Text = "Gradient Line",
+        Default = false,
+        Tooltip = "Changes the color of your line to the selected gradient in Config",
+        Callback = function(gradientLine)
+            tbl8.GradientLine = gradientLine
+
+            task.spawn(function()
+                local gradients = tbl7.Gradients
+
+                while task.wait(0.5) and tbl8.GradientLine and not flag11 do
+                    local updateLineColorsEvent = ReplicatedStorage.DataEvents.UpdateLineColorsEvent
+                    local fireServer = updateLineColorsEvent.FireServer
+                    local colorSequence = ColorSequence.new
+                    local tbl17 = {}
+                    tbl17[1] = ColorSequenceKeypoint.new(0, gradients.Color1)
+                    tbl17[2] = ColorSequenceKeypoint.new(0.125, gradients.Color2)
+                    tbl17[3] = ColorSequenceKeypoint.new(0.25, gradients.Color3)
+                    tbl17[4] = ColorSequenceKeypoint.new(0.375, gradients.Color4)
+                    tbl17[5] = ColorSequenceKeypoint.new(0.5, gradients.Color5)
+                    tbl17[6] = ColorSequenceKeypoint.new(0.625, gradients.Color6)
+                    tbl17[7] = ColorSequenceKeypoint.new(0.75, gradients.Color7)
+                    tbl17[8] = ColorSequenceKeypoint.new(0.875, gradients.Color8)
+                    local new = ColorSequenceKeypoint.new
+                    local dotColor = gradients.DotColor
+
+                    do
+                        local values = table.pack(new(1, dotColor))
+                        table.move(values, 1, values.n, 9, tbl17)
+                    end
+
+                    local color1 = gradients.Color1
+                    local color2 = gradients.Color2
+                    local color3 = gradients.Color3
+                    local color4 = gradients.Color4
+                    local color5 = gradients.Color5
+                    local color6 = gradients.Color6
+                    local color7 = gradients.Color7
+                    local color8 = gradients.Color8
+                    local dotColor2 = gradients.DotColor
+                    fireServer(updateLineColorsEvent, colorSequence(tbl17), color1, color2, color3, color4, color5, color6, color7, color8, dotColor2)
+                end
+            end)
+        end,
+    })
+
+    local ConfigTab = Gamepasses:AddTab("Config", "settings")
+
+    ConfigTab:AddLabel("Line Color 1"):AddColorPicker("LineC1", {
+        Default = tbl7.Gradients.Color1,
+        Title = "Line Color 1",
+        Callback = function(color1)
+            tbl7.Gradients.Color1 = color1
+        end,
+    })
+
+    ConfigTab:AddLabel("Line Color 2"):AddColorPicker("LineC2", {
+        Default = tbl7.Gradients.Color2,
+        Title = "Line Color 2",
+        Callback = function(color2)
+            tbl7.Gradients.Color2 = color2
+        end,
+    })
+
+    ConfigTab:AddLabel("Line Color 3"):AddColorPicker("LineC3", {
+        Default = tbl7.Gradients.Color3,
+        Title = "Line Color 3",
+        Callback = function(color3)
+            tbl7.Gradients.Color3 = color3
+        end,
+    })
+
+    ConfigTab:AddLabel("Line Color 4"):AddColorPicker("LineC4", {
+        Default = tbl7.Gradients.Color4,
+        Title = "Line Color 4",
+        Callback = function(color4)
+            tbl7.Gradients.Color4 = color4
+        end,
+    })
+
+    ConfigTab:AddLabel("Line Color 5"):AddColorPicker("LineC5", {
+        Default = tbl7.Gradients.Color5,
+        Title = "Line Color 5",
+        Callback = function(color5)
+            tbl7.Gradients.Color5 = color5
+        end,
+    })
+
+    ConfigTab:AddLabel("Line Color 6"):AddColorPicker("LineC6", {
+        Default = tbl7.Gradients.Color6,
+        Title = "Line Color 6",
+        Callback = function(color6)
+            tbl7.Gradients.Color6 = color6
+        end,
+    })
+
+    ConfigTab:AddLabel("Line Color 7"):AddColorPicker("LineC7", {
+        Default = tbl7.Gradients.Color7,
+        Title = "Line Color 7",
+        Callback = function(color7)
+            tbl7.Gradients.Color7 = color7
+        end,
+    })
+
+    ConfigTab:AddLabel("Line Color 8"):AddColorPicker("LineC8", {
+        Default = tbl7.Gradients.Color8,
+        Title = "Line Color 8",
+        Callback = function(color8)
+            tbl7.Gradients.Color8 = color8
+        end,
+    })
+
+    ConfigTab:AddLabel("Dot Color"):AddColorPicker("DotColor", {
+        Default = tbl7.Gradients.DotColor,
+        Title = "Dot Color",
+        Callback = function(dotColor)
+            tbl7.Gradients.DotColor = dotColor
+        end,
+    })
+end
 
 do
     local Greetings = Tabs.Home:AddLeftGroupbox("Greetings", "chess-queen")
@@ -4206,7 +7011,7 @@ end
 do
     tbl7.TargetMethods = { Kick = true }
 
-    local players = Tabs.Target:AddLeftGroupbox("Target", "circle-user-round")
+    local players = Tabs.Tergit:AddLeftGroupbox("Target", "circle-user-round")
     local dd = makePlayerDropdown(players, "TargetPlayers", tbl7.SelectedPlayers)
     players:AddLabel("Add To List"):AddKeyPicker("TargetAddToList", {
         Text = "Add To List",
@@ -4239,7 +7044,7 @@ do
         end,
     })
 
-    local apply = Tabs.Target:AddLeftGroupbox("Apply", "dock")
+    local apply = Tabs.Tergit:AddLeftGroupbox("Apply", "dock")
     apply:AddToggle("LoopApplyMethodTSel", {
         Text = "Loop Apply Method Selected",
         Default = false,
@@ -4314,7 +7119,7 @@ do
         end,
     })
 
-    local value20 = Tabs.Target:AddRightGroupbox("Method Settings", "apple")
+    local value20 = Tabs.Tergit:AddRightGroupbox("Method Settings", "apple")
     local syncMethodConfig
     value20:AddDropdown("MethodSettingsTargets", {
         Values = { "Kick", "Void", "Kill", "Bring", "Break Holdable", "Remove Gucci", "Remove Invisibility", "Delete Seatables", "Resolve Desync" },
@@ -4510,82 +7315,6 @@ do
         end,
     })
 end
-do
-    local bhBox = Tabs.Fun:AddLeftGroupbox("Blackhole Textures")
-    local bhNames = {
-        "Void", "Dark Void", "Sand Storm", "Realistic Blackhole",
-        "Blackhole-1", "Blackhole-2", "Blackhole-4",
-        "tanpopo black hole3",
-        "tanpopo black hole4", "tanpopo black hole7",
-        "Random",
-    }
-    local bhImages = {
-        Void = "circle",
-        ["Dark Void"] = "circle-dot",
-        ["Sand Storm"] = "wind",
-        ["Realistic Blackhole"] = "disc",
-        ["Blackhole-1"] = "orbit",
-        ["Blackhole-2"] = "circle-dashed",
-        ["Blackhole-4"] = "loader",
-        ["tanpopo black hole3"] = "sparkles",
-        ["tanpopo black hole4"] = "disc",
-        ["tanpopo black hole7"] = "moon",
-        Random = "shuffle",
-    }
-    bhBox:AddDropdown("SelectBlackhole", {
-        Text = "Blackhole Type",
-        Values = bhNames,
-        ValueImages = bhImages,
-        Default = "Void",
-        Searchable = true,
-        Callback = function(v)
-            if type(v) == "string" then
-                SelectedBHTexture = v
-            end
-        end,
-    })
-    bhBox:AddToggle("KickTextureToggle", {
-        Text = "Kick Texture",
-        Default = false,
-        Tooltip = "ON = Silent Target Custom Blackhole · selected texture applies to Hole",
-        Callback = function(v)
-            tbl8.KickTexture = v
-            if v then
-                startKickTextureLoop()
-            else
-                stopKickTextureLoop()
-            end
-        end,
-    })
-    bhBox:AddButton({
-        Text = "Preview Texture",
-        Func = function()
-            spawnBHPreview(SelectedBHTexture)
-        end,
-    })
-    bhBox:AddButton({
-        Text = "Clear Preview",
-        Func = function()
-            clearBHVisuals()
-        end,
-    })
-    bhBox:AddInput("BlackholeAssetInput", {
-        Text = "Custom Asset ID",
-        Default = "",
-        Numeric = true,
-        Finished = true,
-        Placeholder = "Asset ID...",
-        Callback = function(val)
-            local id = tostring(val or ""):gsub("%D", "")
-            if #id >= 5 then
-                BlackholeTextures[id] = id
-                SelectedBHTexture = id
-            end
-        end,
-    })
-
-end
-
 do
     local gcLimbOrder = { "Right Arm", "Left Arm", "Right Leg", "Left Leg", "Head", "Torso" }
     local gcAxisNames = { "X", "Y", "Z" }
@@ -5775,112 +8504,6 @@ do
         end,
     })
 
-    local camBox = Tabs.Misc:AddRightGroupbox("Camera")
-    local defaultCameraMode = LocalPlayer.CameraMode
-    local defaultMinZoom = LocalPlayer.CameraMinZoomDistance
-    local defaultMaxZoom = LocalPlayer.CameraMaxZoomDistance
-    tbl9.FOVValue = 70
-    tbl9.ThirdPersonDistance = 18
-    tbl9.RagdollBlurOff = false
-
-    task.spawn(function()
-        task.wait(0.3)
-        pcall(function()
-            LocalPlayer.CameraMode = Enum.CameraMode.Classic
-            LocalPlayer.CameraMaxZoomDistance = tbl9.ThirdPersonDistance or 18
-            LocalPlayer.CameraMinZoomDistance = 0.5
-        end)
-    end)
-
-    camBox:AddToggle("ThirdPersonT", {
-        Text = "Third Person",
-        Default = true,
-        Callback = function(v)
-            pcall(function()
-                if v then
-                    LocalPlayer.CameraMode = Enum.CameraMode.Classic
-                    LocalPlayer.CameraMaxZoomDistance = tbl9.ThirdPersonDistance or 18
-                    LocalPlayer.CameraMinZoomDistance = 0.5
-                else
-                    LocalPlayer.CameraMode = defaultCameraMode
-                    LocalPlayer.CameraMinZoomDistance = defaultMinZoom
-                    LocalPlayer.CameraMaxZoomDistance = defaultMaxZoom
-                end
-            end)
-        end,
-    })
-    camBox:AddSlider("ThirdPersonDist", {
-        Text = "Distance",
-        Default = 18,
-        Min = 8,
-        Max = 128,
-        Rounding = 0,
-        Compact = true,
-        Callback = function(v)
-            tbl9.ThirdPersonDistance = v
-            pcall(function()
-                if Toggles.ThirdPersonT.Value then
-                    LocalPlayer.CameraMaxZoomDistance = v
-                end
-            end)
-        end,
-    })
-    camBox:AddSlider("FOVSlider", {
-        Text = "FOV",
-        Default = 70,
-        Min = 30,
-        Max = 120,
-        Rounding = 0,
-        Compact = true,
-        Callback = function(v)
-            tbl9.FOVValue = v
-            pcall(function()
-                local camera = Workspace.CurrentCamera
-                if camera then
-                    camera.FieldOfView = v
-                end
-            end)
-        end,
-    })
-    camBox:AddToggle("DisableRagdollBlur", {
-        Text = "Disable Ragdoll Blur",
-        Default = false,
-        Tooltip = "Removes the blur that appears when you are ragdolled",
-        Callback = function(v)
-            tbl9.RagdollBlurOff = v
-            pcall(function()
-                local camera = Workspace.CurrentCamera
-                if not camera then
-                    return
-                end
-                local blur = camera:FindFirstChild("Blur")
-                if blur then
-                    blur.Enabled = not v
-                end
-            end)
-        end,
-    })
-
-    task.spawn(function()
-        while not flag11 do
-            task.wait(0.1)
-            local camera = Workspace.CurrentCamera
-            if camera then
-                if tbl9.FOVValue and camera.FieldOfView ~= tbl9.FOVValue then
-                    pcall(function()
-                        camera.FieldOfView = tbl9.FOVValue
-                    end)
-                end
-                if tbl9.RagdollBlurOff then
-                    for _, child in ipairs(camera:GetChildren()) do
-                        if child:IsA("BlurEffect") and child.Enabled then
-                            child.Enabled = false
-                        end
-                    end
-                end
-            end
-        end
-    end)
 end
 
 do
@@ -6059,6 +8682,91 @@ ThemeManager:ApplyToTab(Tabs.Misc)
 SaveManager:BuildConfigSection(Tabs.Misc)
 Window:SetCornerRadius(20)
 
+do
+    tbl12.SetRuntimeConnection("ESPPlayerAdded", Players.PlayerAdded, true, function(arg)
+        if not flag11 and tbl8.PlayerESP and arg ~= LocalPlayer then
+            tbl12.CreatePlayerESP(arg)
+        end
+    end)
+
+    tbl12.SetRuntimeConnection("ESPPlayerRemoving", Players.PlayerRemoving, true, function(arg)
+        if tbl12.RemovePlayerESP then
+            tbl12.RemovePlayerESP(arg)
+        end
+    end)
+
+    tbl12.SetRuntimeConnection("ESPDescendantAdded", Workspace.DescendantAdded, true, function(arg)
+        if flag11 then
+            return
+        end
+
+        if arg:IsA("BasePart") and arg.Name == "StickyPart" then
+            if tbl8.StickyESP then
+                tbl12.CreateStickyESP(arg.Parent)
+            end
+        end
+
+        if arg:IsA("BasePart") and arg.Name == "PlayerCharacterLocationDetector" and arg.Parent == Workspace then
+            tbl7.PCLDParts[arg] = true
+
+            if tbl8.PCLDESP and not tbl12.IsWaitingPCLD(arg) then
+                tbl12.CreatePCLDESP(arg)
+            end
+        end
+    end)
+
+    for _, child in pairs(Workspace:GetChildren()) do
+        if child:IsA("BasePart") and child.Name == "PlayerCharacterLocationDetector" then
+            tbl7.PCLDParts[child] = true
+
+            if tbl8.PCLDESP and not tbl12.IsWaitingPCLD(child) then
+                tbl12.CreatePCLDESP(child)
+            end
+        end
+    end
+end
+
+do
+    local function fn21()
+        return tbl8.PCLDESP or tbl8.AntiKick
+    end
+
+    task.spawn(function()
+        while task.wait(0.1) do
+            if flag11 then
+                return
+            end
+
+            if not fn21() and not tbl12.WaitForRuntimeCondition("PCLDTracking", fn21) then
+                return
+            end
+            tbl12.UpdatePCLDAssignments()
+        end
+    end)
+end
+
+do
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            tbl7.PlayerList[#tbl7.PlayerList + 1] = player
+        end
+    end
+
+    Players.PlayerAdded:Connect(function(player)
+        tbl7.PlayerList[#tbl7.PlayerList + 1] = player
+    end)
+
+    Players.PlayerRemoving:Connect(function(player)
+        local v24 = table.find(tbl7.PlayerList, player)
+
+        if v24 then
+            table.remove(tbl7.PlayerList, v24)
+        end
+
+        tbl7.AdminImmune[player] = nil
+    end)
+end
+
 Library:OnUnload(function()
     flag11 = true
     lagger = false
@@ -6075,6 +8783,9 @@ Library:OnUnload(function()
     if tbl12.FOXHighlight then pcall(function() tbl12.FOXHighlight:Destroy() end) end
     tbl7.States["Anti Grab"] = false
     if tbl12.CleanupAutoClicker then tbl12.CleanupAutoClicker() end
+    pcall(function() tbl12.CleanupESP() end)
+    tbl12.DisconnectRuntimeConnections()
+    tbl12.WakeRuntimeGates()
     print("[FTAP] Unloaded")
 end)
 
