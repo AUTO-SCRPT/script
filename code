@@ -2896,6 +2896,23 @@ local TOOL_CONFIGS = {
     },
 }
 
+local AK_POSITIONS = {
+    Back = { X = 0, Y = 0, Z = 0 },
+    Head = { X = 0, Y = 1.5, Z = 0 },
+    Chest = { X = 0, Y = 0, Z = -1.2 },
+}
+
+local AntiKickToolDisplay = {
+    "ToolPickaxe",
+    "ToolCleaver",
+    "ToolCleaver2",
+    "ToolPencil",
+    "NinjaKunai",
+    "NinjaShuriken",
+    "NinjaKatana",
+    "ToolDiggingForkRusty",
+}
+
 local KickCfg = {
     Tinko = false,
     kickitemToggle = false,
@@ -2905,6 +2922,7 @@ local KickCfg = {
     AntikickLeaveToggle = false,
     kickitemName = "SpookyCandle1",
     antiKickToolName = "ToolPickaxe",
+    antiKickPosName = "Back",
 }
 local shurikenAntiKickActive = false
 local expandedStickies = {}
@@ -2919,6 +2937,7 @@ local function BuildAttachAngle(cfg)
         * CFrame.Angles(math.rad(cfg.OFFSET_X), math.rad(cfg.OFFSET_Y), math.rad(cfg.OFFSET_Z))
         * CFrame.Angles(0, 0, math.rad(cfg.ANGLE_Z))
 end
+
 local function AK_CheckForHome()
     local plotItems = Workspace:FindFirstChild("PlotItems")
     if not plotItems then return false end
@@ -3014,7 +3033,8 @@ local function StickTool(tool, cfg, toolKey)
     local mult = currentMult[toolKey] or 0.5
     ExpandSticky(tool, cfg, mult)
 
-    local attachOffset = CFrame.new(cfg.POS_X or 0, cfg.POS_Y or 0, cfg.POS_Z or 0)
+    local posCfg = AK_POSITIONS[KickCfg.antiKickPosName or "Back"] or AK_POSITIONS.Back
+    local attachOffset = CFrame.new((cfg.POS_X or 0) + posCfg.X, (cfg.POS_Y or 0) + posCfg.Y, (cfg.POS_Z or 0) + posCfg.Z)
     local attachAngle = BuildAttachAngle(cfg)
     local attachCombined = attachOffset * attachAngle
     local targetCFrame = firePart.CFrame * attachCombined
@@ -4834,7 +4854,6 @@ do
                         pclD.From = k.CFrame
                         pclD.Target = k.CFrame
                         pclD.LastUpdate = tick()
-                    end
 
                     tbl12.UpdatePCLDESP(k)
                 else
@@ -5844,9 +5863,634 @@ task.spawn(function()
         end
     end
 end)
+
+do
+    local map = Workspace:FindFirstChild("Map") or Workspace
+    local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+    local BombEvents = ReplicatedStorage:FindFirstChild("BombEvents")
+    local BombExplode = BombEvents and BombEvents:FindFirstChild("BombExplode")
+    local ContextActionService = game:GetService("ContextActionService")
+
+    tbl9.InputLgDelay = tbl9.InputLgDelay or 0.05
+    tbl9.AntiInputType = tbl9.AntiInputType or "FoodHamburger"
+    tbl9.AILTransparency = tbl9.AILTransparency or 1
+    tbl9.KickFlags = tbl9.KickFlags or 0
+    tbl8.AutoLeave = true
+    tbl8.AutoReset = true
+
+    tbl12.DisableEndGrabEarly = function()
+        local grabEvents = ReplicatedStorage:FindFirstChild("GrabEvents")
+        if not grabEvents then
+            return
+        end
+        local endGrabEarly = grabEvents:FindFirstChild("EndGrabEarly")
+        if endGrabEarly then
+            endGrabEarly:Destroy()
+        end
+        local remoteEvent = Instance.new("RemoteEvent")
+        remoteEvent.Name = "EndGrabEarly"
+        remoteEvent.Parent = grabEvents
+        return remoteEvent
+    end
+
+    tbl12.BreakLimb = function(arg, arg2)
+        local flag12 = arg == LocalPlayer
+        if flag12 and tbl8.GucciAntiGrab then
+            return ftapNotify("Can't break limbs while in Gucci!")
+        end
+        local v24, v25, v26 = tbl12.Char(arg)
+        local ragdolled = v26 and v26:FindFirstChild("Ragdolled")
+        if not (v25 and v26 and v26.Health ~= 0 and ragdolled) then
+            return
+        end
+        local children = v24:GetChildren()
+        local flag13 = false
+
+        for _, child in ipairs(children) do
+            if child:IsA("BasePart") then
+                if child.Name:find("Arm") and (arg2 == "Arms" or arg2 == "All") or child.Name:find("Leg") and (arg2 == "Legs" or arg2 == "All") then
+                    flag13 = true
+                    break
+                end
+            end
+        end
+
+        if not flag13 then
+            return
+        end
+
+        if flag12 then
+            RagdollRemote:FireServer(v25, 0.35)
+            local now3 = tick()
+
+            while true do
+                task.wait()
+                if not (ragdolled.Value or tick() - now3 > 0.5) then
+                    continue
+                end
+                break
+            end
+        elseif not (tbl12.SNO(v25) and tbl12.Ragdoll(v24)) then
+            return
+        end
+
+        if not ragdolled.Value then
+            return
+        end
+        local cFrame2 = v25.CFrame
+
+        for _, child in ipairs(children) do
+            if child:IsA("BasePart") then
+                if child.Name:find("Arm") and (arg2 == "Arms" or arg2 == "All") then
+                    tbl12.Teleport(child, CFrame.new(0, -100000, 0))
+                elseif child.Name:find("Leg") and (arg2 == "Legs" or arg2 == "All") then
+                    tbl12.Teleport(child, CFrame.new(0, -100000, 0))
+                end
+            end
+        end
+
+        task.wait(0.15)
+        if not v25.Parent then
+            return
+        end
+
+        if flag12 then
+            tbl12.Grab(v25)
+            task.wait()
+
+            for _, v27 in children, nil, nil do
+                if v27.Parent then
+                    tbl12.ResetVelocity(v27)
+                end
+            end
+
+            RagdollRemote:FireServer(v25, 0)
+        else
+            workspace.FallenPartsDestroyHeight = -10000
+            tbl12.Teleport(v25, CFrame.new(0, -11000, 0))
+            task.wait()
+            local v27 = workspace
+            local fallenPartsDestroyHeight2
+
+            if tbl8.DestroyVoid then
+                fallenPartsDestroyHeight2 = (0/0)
+            else
+                fallenPartsDestroyHeight2 = -100
+            end
+
+            v27.FallenPartsDestroyHeight = fallenPartsDestroyHeight2
+
+            if v25.Parent then
+                tbl12.Teleport(v25, cFrame2)
+
+                for _, v28 in children, nil, nil do
+                    if v28.Parent then
+                        tbl12.ResetVelocity(v28)
+                    end
+                end
+
+                RunService.Heartbeat:Wait()
+
+                for _, v28 in children, nil, nil do
+                    if v28.Parent then
+                        tbl12.ResetVelocity(v28)
+                    end
+                end
+
+                if v25.Parent then
+                    tbl12.RNO(v25)
+                end
+            end
+        end
+    end
+
+    task.spawn(function()
+        local v22 = nil
+        local boolValue = nil
+
+        local function fn21()
+            local v23
+            v23, v23 = tbl12.Char()
+
+            if v22 then
+                if v22.Parent and v23 then
+                    v22.Parent = v23
+                end
+
+                v22 = nil
+            end
+
+            if boolValue then
+                if boolValue.Parent then
+                    boolValue:Destroy()
+                end
+
+                boolValue = nil
+            end
+        end
+
+        while task.wait() do
+            if flag11 then
+                fn21()
+                return
+            end
+
+            if not tbl8.AntiBlobman then
+                if v22 or boolValue then
+                    fn21()
+                end
+
+                if not tbl12.WaitForRuntimeToggle("AntiBlobman") then
+                    return
+                end
+            end
+
+            local v23, v24, v25 = tbl12.Char()
+
+            if not v24 or not v25 then
+                if v22 then
+                    v22:Destroy()
+                    v22 = nil
+                end
+
+                if boolValue then
+                    if boolValue.Parent then
+                        boolValue:Destroy()
+                    end
+
+                    boolValue = nil
+                end
+            else
+                local rootAttachment = not (v22 and v22.Parent) and v24:FindFirstChild("RootAttachment")
+
+                if rootAttachment then
+                    task.wait(0.5)
+                    v22 = rootAttachment
+                    v22.Parent = ReplicatedStorage
+                    boolValue = Instance.new("BoolValue", v24)
+                    boolValue.Name = "RootAttachment"
+                end
+
+                if v24.Massless then
+                    v24.Massless = false
+                end
+            end
+        end
+    end)
+
+    task.spawn(function()
+        local v22 = nil
+        local v23 = nil
+
+        while true do
+            task.wait(tbl9.InputLgDelay)
+
+            if flag11 then
+                if v22 then
+                    tbl12.DestroyToy(v22)
+                end
+
+                return
+            else
+                if not tbl8.AntiInputLag then
+                    if v22 then
+                        tbl12.DestroyToy(v22)
+                        v22 = nil
+                    end
+
+                    if not tbl12.WaitForRuntimeToggle("AntiInputLag") then
+                        break
+                    end
+                end
+
+                if not v23 or not v23.Parent then
+                    v23 = tbl12.DisableEndGrabEarly()
+                end
+
+                local v24, v25, v26 = tbl12.Char()
+
+                if not v22 or not v22.Parent then
+                    v22 = tbl12.SpawnToy(tbl9.AntiInputType, CFrame.new(0, 1e20, 0), nil, true)
+                    if not v22 then
+                        continue
+                    end
+                end
+
+                local holdPart = v22 and v22:WaitForChild("HoldPart", 2)
+                local holdItemRemoteFunction = holdPart and holdPart:WaitForChild("HoldItemRemoteFunction", 2)
+                local dropItemRemoteFunction = holdItemRemoteFunction and holdPart:WaitForChild("DropItemRemoteFunction", 2)
+
+                if v22.Name ~= tbl9.AntiInputType then
+                    tbl12.DestroyToy(v22)
+                end
+
+                pcall(function()
+                    if holdPart.RigidConstraint.Attachment1 ~= v24["Left Arm"].LeftGripAttachment and holdPart.RigidConstraint.Attachment1 ~= nil and holdPart.RigidConstraint.Attachment1 ~= v24["Right Arm"].RightGripAttachment then
+                        tbl12.DestroyToy(v22)
+                    end
+                end)
+
+                task.spawn(function()
+                    for _, v27 in pairs(v22:QueryDescendants("BasePart")) do
+                        v27.CanCollide = false
+
+                        if v27:IsA("MeshPart") or v27.Name == "Part" then
+                            v27.Transparency = tbl9.AILTransparency
+                        end
+                    end
+                end)
+
+                if v24 and v26 and v26.Health ~= 0 and holdItemRemoteFunction and dropItemRemoteFunction then
+                    task.spawn(function()
+                        local vector = Vector3.new
+                        dropItemRemoteFunction:InvokeServer(v22, CFrame.new(0, 1e20, 0), vector())
+                    end)
+
+                    task.spawn(function()
+                        holdItemRemoteFunction:InvokeServer(v22, v24)
+                    end)
+                elseif not holdItemRemoteFunction or not dropItemRemoteFunction then
+                    tbl12.DestroyToy(v22)
+                    v22 = nil
+                end
+            end
+        end
+    end)
+
+    if BombExplode then
+        workspace.ChildAdded:Connect(function(child)
+            local v22, v23, v24 = tbl12.Char()
+
+            if child.Name == "Part" and tbl8.AntiExplosion and v23 and v24 then
+                if (child.Position - v23.Position).Magnitude <= 20 then
+                    v23.Anchored = true
+                    task.wait(0.02)
+
+                    if not v24.SeatPart then
+                        v24.Sit = false
+                    end
+
+                    for _, v25 in pairs(v22:QueryDescendants("#RagdollLimbPart")) do
+                        v25.CanCollide = false
+                    end
+
+                    tbl12.ResetVelocity(v23)
+                    v23.Anchored = false
+                end
+            end
+        end)
+    end
+
+    task.spawn(function()
+        local extinguishPart = map.Hole.PoisonSmallHole:FindFirstChild("ExtinguishPart")
+        if not extinguishPart then
+            return
+        end
+
+        if extinguishPart:FindFirstChild("Tex") then
+            extinguishPart.Tex:Destroy()
+        end
+
+        extinguishPart.Transparency = 1
+
+        local function fn21(character)
+            if flag11 then
+                return
+            end
+            local humanoidRootPart = character:WaitForChild("HumanoidRootPart", 2)
+            if not humanoidRootPart then
+                return
+            end
+
+            humanoidRootPart.ChildAdded:Connect(function(child)
+                if flag11 then
+                    return
+                end
+
+                if child.Name == "FireParticleEmitter" and tbl8.AntiBurn then
+                    local cFrame2 = extinguishPart.CFrame
+                    local fireLight = humanoidRootPart:FindFirstChild("FireLight")
+
+                    if fireLight then
+                        fireLight:Destroy()
+                    end
+
+                    child.Enabled = false
+                    local screenOverlayGui = playerGui:FindFirstChild("ScreenOverlayGui")
+                    screenOverlayGui = screenOverlayGui and screenOverlayGui:FindFirstChild("FireFade")
+
+                    if screenOverlayGui then
+                        screenOverlayGui.Visible = false
+                    end
+
+                    while true do
+                        extinguishPart.CFrame = humanoidRootPart.CFrame
+                        task.wait()
+                        if not (not child.Parent or not humanoidRootPart.Parent) then
+                            continue
+                        end
+                        break
+                    end
+
+                    extinguishPart.CFrame = cFrame2
+                end
+            end)
+        end
+
+        LocalPlayer.CharacterAdded:Connect(fn21)
+        local v22 = tbl12.Char()
+
+        if v22 then
+            fn21(v22)
+        end
+    end)
+
+    local safePlatform = Instance.new("Part")
+    safePlatform.Name = "Safe Platform"
+    safePlatform.Size = Vector3.new(250, 5, 250)
+    safePlatform.Position = Vector3.new(math.random(-25000, 25000), -500, math.random(-25000, 25000))
+    safePlatform.Anchored = true
+    safePlatform.CanCollide = true
+    safePlatform.Material = Enum.Material.Neon
+    safePlatform.Parent = workspace
+
+    task.spawn(function()
+        while task.wait(0.03) do
+            if flag11 then
+                return
+            end
+
+            if not tbl8.AntiVoid and not tbl12.WaitForRuntimeToggle("AntiVoid") then
+                return
+            end
+            local v22, v23 = tbl12.Char()
+            local flag12
+
+            if v23 then
+                flag12 = v23.Position.Y >= 10000 or v23.Position.Y <= -500
+            else
+                flag12 = v23
+            end
+
+            flag12 = flag12 and not ((v23.Position - safePlatform.Position).Magnitude < 150)
+
+            if flag12 then
+                tbl12.Teleport(v23, CFrame.new(0, 15, 0))
+            end
+        end
+    end)
+
+    task.spawn(function()
+        while task.wait(0.2) do
+            if flag11 then
+                return
+            end
+
+            if not tbl8.AntiKick2 and not tbl12.WaitForRuntimeToggle("AntiKick2") then
+                return
+            end
+            local v22, v23, v24 = tbl12.Char()
+
+            if v24 then
+                if not v24:GetAttribute("BrokenPCLD") or v24.Health <= 0 then
+                    local result = nil
+
+                    if v24.Health > 0 then
+                        ftapNotify("Starting PCLD Break...", "PCLD Breaker")
+
+                        task.spawn(function()
+                            repeat
+                                v24.Health = 0
+                                v24:ChangeState(Enum.HumanoidStateType.Dead)
+                                task.wait()
+                            until result
+                        end)
+                    else
+                        ftapNotify("Detected death, breaking PCLD again...", "PCLD Breaker")
+                    end
+
+                    result = LocalPlayer.CharacterAdded:Wait()
+                    local humanoid = result:WaitForChild("Humanoid", 5)
+
+                    if humanoid then
+                        local result2 = nil
+
+                        task.spawn(function()
+                            repeat
+                                humanoid.Health = 0
+                                humanoid:ChangeState(Enum.HumanoidStateType.Dead)
+                                task.wait()
+                            until result2
+                        end)
+
+                        result2 = LocalPlayer.CharacterAdded:Wait()
+                        local humanoid2 = result2:WaitForChild("Humanoid", 5)
+
+                        if humanoid2 then
+                            humanoid2:SetAttribute("BrokenPCLD", true)
+                            ftapNotify("Done!", "PCLD Breaker")
+                        end
+                    end
+                end
+            end
+        end
+    end)
+
+    task.spawn(function()
+        task.wait(0.5)
+
+        while task.wait(0.03) do
+            if flag11 then
+                return
+            end
+
+            if not tbl8.AntiSnowball and not tbl12.WaitForRuntimeToggle("AntiSnowball") then
+                return
+            end
+
+            if tbl8.GucciAntiGrab then
+                repeat
+                    task.wait()
+                until not tbl8.GucciAntiGrab
+
+                task.wait(1)
+            end
+
+            if tbl8.AntiBanana then
+                local v22 = tbl12.Char()
+
+                if v22 and v22:FindFirstChild("Right Leg") then
+                    while true do
+                        task.wait()
+                        local v23 = tbl12.Char()
+                        if v23 and v23:FindFirstChild("Right Leg") then
+                            continue
+                        end
+                        break
+                    end
+                end
+            end
+
+            local v22, v23, v24 = tbl12.Char()
+            local weldHRP = v23 and v23:FindFirstChild("WeldHRP")
+
+            if not (not weldHRP or not v24 or v24.Health == 0 or not v23) then
+                RagdollRemote:FireServer(v23, 0.5)
+
+                if not v24.SeatPart then
+                    v24.Sit = false
+                end
+
+                v24.AutoRotate = true
+
+                if weldHRP.Enabled then
+                    ContextActionService:UnbindAction("JumpRemover")
+                    v24:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+                    tbl12.RepositionLimbs(v22)
+                    tbl12.ToggleCollisions(v22, false, false, true)
+                end
+            end
+        end
+    end)
+
+    task.spawn(function()
+        task.wait(2)
+
+        while task.wait(0.03) do
+            if flag11 then
+                return
+            end
+
+            if not tbl8.AntiBanana and not tbl12.WaitForRuntimeToggle("AntiBanana") then
+                return
+            end
+            local rightLeg, v22, v23 = tbl12.Char()
+            rightLeg = rightLeg and rightLeg:FindFirstChild("Right Leg")
+            local gucciAntiGrab = tbl8.GucciAntiGrab
+
+            if rightLeg and v22 and v23 and v23.Health ~= 0 and tbl12.IsNetworkOwner(v22) then
+                if gucciAntiGrab then
+                    Toggles.GucciAntiGrabToggle:SetValue(false)
+                    task.wait(0.25)
+                end
+
+                v23.Sit = false
+                v23.HipHeight = 2
+                tbl12.BreakLimb(LocalPlayer, "Legs")
+                local connection = nil
+
+                connection = v23:GetPropertyChangedSignal("HipHeight"):Connect(function()
+                    if not tbl8.AntiBanana then
+                        return connection:Disconnect()
+                    end
+                    v23.HipHeight = 2
+                end)
+
+                local now3 = tick()
+
+                while true do
+                    task.wait()
+                    if not (not rightLeg.Parent or v23.Health == 0 or tick() - now3 > 0.75) then
+                        continue
+                    end
+                    break
+                end
+
+                if gucciAntiGrab then
+                    Toggles.GucciAntiGrabToggle:SetValue(true)
+                end
+            elseif v23 and v23.Health == 0 then
+                LocalPlayer.CharacterAdded:Wait()
+                task.wait(0.5)
+            end
+        end
+    end)
+
+    do
+        local gameCorrectionsNotify = ReplicatedStorage:FindFirstChild("GameCorrectionEvents")
+        gameCorrectionsNotify = gameCorrectionsNotify and gameCorrectionsNotify:FindFirstChild("GameCorrectionsNotify")
+
+        if gameCorrectionsNotify then
+            local n36 = 0
+
+            gameCorrectionsNotify.OnClientEvent:Connect(function(arg)
+                if flag11 then
+                    return
+                end
+
+                if arg == "Flying" then
+                    local now3 = tick()
+
+                    if now3 - n36 > 1 then
+                        n36 = now3
+                        tbl9.KickFlags = 1
+                    else
+                        tbl9.KickFlags = tbl9.KickFlags + 1
+                    end
+
+                    if tbl8.AutoReset then
+                        if tbl9.KickFlags >= 4 and tbl8.AutoLeave then
+                            return LocalPlayer:Kick("Resonance (Auto Reset)\nAvoided Kick")
+                        end
+                        local v22, v23, v24 = tbl12.Char()
+
+                        if v24 then
+                            v24:ChangeState(Enum.HumanoidStateType.Running)
+                            v24:ChangeState(Enum.HumanoidStateType.Dead)
+
+                            if tbl9.KickFlags == 1 then
+                                ftapNotify("Reset due to kick flag", "Auto Reset")
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+    end
+end
+
 do
     local espConfig = tbl7.ESPConfig
-
     local function fn21(arg, arg2, arg3)
         espConfig[arg][arg2] = arg3
         tbl12.UpdateESP(arg)
@@ -8274,151 +8918,6 @@ do
     end)
 end
 do
-    local ak = Tabs.Anti:AddLeftGroupbox("Anti-Kick")
-    ak:AddDropdown("AntiKickTool", {
-        Text = "Select Tool",
-        Values = AntiKickToolDisplay,
-        Default = "ToolPickaxe",
-        Searchable = true,
-        Tooltip = "Kunai / Katana / Pickaxe / Cleaver etc.",
-        Callback = function(v)
-            if type(v) == "string" then
-                KickCfg.antiKickToolName = v
-                if shurikenAntiKickActive then
-                    stopAntiKick()
-                    task.wait(0.1)
-                    startAntiKick(v)
-                end
-            end
-        end,
-    })
-    ak:AddToggle("AntiKickToolToggle", {
-        Text = "Anti Kick (Select Tool)",
-        Default = false,
-        Callback = function(Value)
-            if Value then
-                startAntiKick(KickCfg.antiKickToolName)
-            else
-                stopAntiKick()
-            end
-        end,
-    })
-    ak:AddToggle("AntiKickESP", {
-        Text = "AntiKick ESP (Rainbow only)",
-        Default = false,
-        Tooltip = "Look unchanged · rainbow highlight only",
-        Callback = function(v)
-            tbl12.SetAntiKickESP(v)
-        end,
-    })
-
-    local al = Tabs.Anti:AddLeftGroupbox("Anti-Lag")
-    al:AddToggle("AntiLagToggle", {
-        Text = "Anti Lag",
-        Default = false,
-        Tooltip = "Disables CharacterAndBeamMove / StickyPartsTouchDetection",
-        Callback = function(v)
-            tbl12.SetAntiLag(v)
-        end,
-    })
-
-    local ai = Tabs.Anti:AddRightGroupbox("Anti-Input")
-    ai:AddDropdown("AntiInputItem", {
-        Text = "Select Item",
-        Values = AntiInputDisplayItems,
-        Default = "Banjo",
-        Searchable = true,
-        Callback = function(Value)
-            AIConfig.targetToyJP = Value
-            AIConfig.targetToy = AntiInputItemMap[Value] or "InstrumentGuitarBanjo"
-            if AIConfig.loopActive then
-                AI_stopAntiInput()
-                task.wait(0.1)
-                AI_startAntiInput()
-            end
-        end,
-    })
-    ai:AddToggle("AntiInputEnable", {
-        Text = "Enable Anti-Input",
-        Default = false,
-        Callback = function(Value)
-            if Value then
-                AI_startAntiInput()
-            else
-                AI_stopAntiInput()
-            end
-        end,
-    })
-    ai:AddButton({
-        Text = "Delete Current Item",
-        Func = function()
-            AI_destroyExistingToy()
-        end,
-    })
-
-    local prot = Tabs.Anti:AddLeftGroupbox("Protection")
-    prot:AddToggle("AntiGrabToggle", {
-        Text = "Anti Grab",
-        Default = false,
-        Tooltip = "Resonance Anti Grab: struggle spam, anti ragdoll, movement",
-        Callback = function(v)
-            tbl8.AntiGrab = v
-            if not v then
-                tbl7.States["Anti Grab"] = false
-            end
-        end,
-    })
-    prot:AddDropdown("AntiGrabType", {
-        Text = "Anti-Grab Type",
-        Values = { "Normal", "No Ragdoll", "Anti-Kill", "Escapes Anything, but buggy" },
-        Default = 1,
-        Multi = false,
-        Callback = function(v)
-            if type(v) == "string" then
-                tbl9.AGType = v
-            end
-        end,
-    })
-    prot:AddButton({
-        Text = "Escape Any Grab",
-        Icon = "wand-sparkles",
-        Tooltip = "Spawns a tractor and escapes any grab",
-        Func = function()
-            task.spawn(tbl12.ExtraEscape)
-        end,
-    }):AddKeyPicker("EscapeGrabKey", {
-        Text = "Escape Any Grab",
-        Default = nil,
-        Mode = "Press",
-        NoUI = false,
-        Callback = function()
-            task.spawn(tbl12.ExtraEscape)
-        end,
-    })
-    prot:AddDivider("Blobman Anti Grab")
-    prot:AddToggle("GucciAntiGrabToggle", {
-        Text = "Blobman Anti Grab",
-        Default = false,
-        Tooltip = "Nile Gucci: spawns a vehicle far away, seats you in it and spams anti-ragdoll",
-        Callback = function(v)
-            tbl8.GucciAntiGrab = v
-        end,
-    }):AddKeyPicker("ToggleGucciAntiGrab", {
-        Default = "None",
-        SyncToggleState = true,
-    })
-    prot:AddDropdown("GucciTypeDropdown", {
-        Text = "Blobman Type",
-        Values = { "Blobman", "Tractor [Invisible]", "Train [Invisible]" },
-        Default = 1,
-        Multi = false,
-        Callback = function(v)
-            tbl9.GucciMethod = v
-        end,
-    })
-end
-
-do
     tbl7.NotificationSettings.Enabled = true
     tbl7.NotificationSettings.Events["Kicked Player"] = true
     tbl7.NotificationSettings.Events["Player Left"] = true
@@ -8426,43 +8925,6 @@ do
     tbl7.NotificationSettings.Events["Packet Lag"] = true
     tbl7.NotificationSettings.Events["Line Lag"] = true
     tbl7.NotificationSettings.Events["Friend Join"] = true
-
-    local sBox = Tabs.Misc:AddLeftGroupbox("Notification Sounds")
-    sBox:AddToggle("NotifSoundEnabled", {
-        Text = "Notification Sounds",
-        Default = true,
-        Callback = function(v) tbl8.NotifSoundEnabled = v end,
-    })
-    sBox:AddSlider("NotifVolume", {
-        Text = "Volume",
-        Default = 1,
-        Min = 0,
-        Max = 2,
-        Rounding = 2,
-        Compact = true,
-        Callback = function(v) tbl9.NotifVolume = v end,
-    })
-    local soundNames = { "Random", "IPhone", "Ding", "Steam Notification", "Steam Achievement", "Mobile", "Blump", "Alert", "Soundful", "Drum" }
-    sBox:AddDropdown("KickNotifSound", {
-        Text = "Kick Sound",
-        Values = soundNames,
-        Default = "Random",
-        Callback = function(v) tbl9.KickNotifSound = v end,
-    })
-    sBox:AddDropdown("LeaveNotifSound", {
-        Text = "Leave Sound",
-        Values = soundNames,
-        Default = "Random",
-        Callback = function(v) tbl9.LeaveNotifSound = v end,
-    })
-    sBox:AddButton({
-        Text = "Test Kick Sound",
-        Func = function() playNotifSound("kick") end,
-    })
-    sBox:AddButton({
-        Text = "Test Leave Sound",
-        Func = function() playNotifSound("leave") end,
-    })
 
     local barBox = Tabs.Misc:AddRightGroupbox("Barrier")
     local barrierStatusLabel = barBox:AddLabel("Current barrier status: 🟢")
@@ -8674,6 +9136,471 @@ do
         end,
     })
 end
+
+do
+    pcall(function()
+        local antiTab = Tabs.Anti
+        antiTab.Button.LayoutOrder = 999
+        local label = antiTab.Button:FindFirstChildWhichIsA("TextLabel", true)
+        if label then
+            label.Text = "Antis"
+        end
+    end)
+end
+
+do
+    local Antis = Tabs.Anti:AddLeftGroupbox("Antis", "brick-wall-shield")
+
+    Antis:AddToggle("AntiGrab", {
+        Text = "Anti Grab",
+        Default = false,
+        Tooltip = "The most default anti-grab",
+        Callback = function(v)
+            if Toggles.AntiGrabToggle and Toggles.AntiGrabToggle.Value ~= v then
+                Toggles.AntiGrabToggle:SetValue(v)
+            end
+        end,
+    })
+
+    Antis:AddToggle("GucciAntiGrab", {
+        Text = "[GUCCI] Anti Grab",
+        Default = false,
+        Tooltip = "Can't be touched.",
+        Callback = function(v)
+            if Toggles.GucciAntiGrabToggle and Toggles.GucciAntiGrabToggle.Value ~= v then
+                Toggles.GucciAntiGrabToggle:SetValue(v)
+            end
+        end,
+    })
+
+    Antis:AddToggle("AntiKick", {
+        Text = "Anti Kick",
+        Default = false,
+        Tooltip = "Shuriken / tool anti-kick",
+        Callback = function(v)
+            if Toggles.AntiKickToolToggle and Toggles.AntiKickToolToggle.Value ~= v then
+                Toggles.AntiKickToolToggle:SetValue(v)
+            end
+        end,
+    })
+
+    Antis:AddToggle("AntiKick2", {
+        Text = "[Break PCLD] Anti Kick",
+        Default = false,
+        Tooltip = "Unable to get kicked at all",
+        Callback = function(arg)
+            tbl12.SetRuntimeToggle("AntiKick2", arg)
+        end,
+    })
+
+    Antis:AddToggle("AntiBlobman", {
+        Text = "Anti Blobman",
+        Default = false,
+        Tooltip = "People can't grab you using Blobman",
+        Callback = function(arg)
+            tbl12.SetRuntimeToggle("AntiBlobman", arg)
+        end,
+    })
+
+    Antis:AddToggle("AntiExplosion", {
+        Text = "Anti Explosion",
+        Default = false,
+        Tooltip = "Makes you not able to be exploded",
+        Callback = function(antiExplosion)
+            tbl8.AntiExplosion = antiExplosion
+        end,
+    })
+
+    Antis:AddToggle("AntiLag", {
+        Text = "Anti Lag",
+        Default = false,
+        Tooltip = "Anti Line-Lag & Sticky-Lag",
+        Callback = function(v)
+            tbl12.SetAntiLag(v)
+        end,
+    })
+
+    Antis:AddToggle("AntiVoid", {
+        Text = "Anti Void",
+        Default = false,
+        Tooltip = "Teleports you up if you go far down into the void",
+        Callback = function(arg)
+            tbl12.SetRuntimeToggle("AntiVoid", arg)
+        end,
+    })
+
+    Antis:AddToggle("AntiBurn", {
+        Text = "Anti Burn",
+        Default = false,
+        Tooltip = "Makes you not able to be burnt",
+        Callback = function(antiBurn)
+            tbl8.AntiBurn = antiBurn
+        end,
+    })
+
+    Antis:AddToggle("AntiBanana", {
+        Text = "Anti Banana",
+        Default = false,
+        Tooltip = "Bananas won't touch you",
+        Callback = function(arg)
+            tbl12.SetRuntimeToggle("AntiBanana", arg)
+        end,
+    })
+
+    Antis:AddToggle("AntiSticky", {
+        Text = "Anti Sticky",
+        Default = false,
+        Tooltip = "Protects your character from sticky toys",
+        Callback = function(antiSticky)
+            tbl8.AntiSticky = antiSticky
+
+            task.spawn(function()
+                while tbl8.AntiSticky and task.wait(0.1) do
+                    local v20 = tbl12.Char()
+
+                    if v20 then
+                        for _, v21 in pairs(v20:QueryDescendants("BasePart")) do
+                            for _, v22 in pairs(v21:GetConnectedParts()) do
+                                if not (v22.Name ~= "StickyPart" or v22:IsDescendantOf(toysFolder) or v22:IsDescendantOf(workspace.PlotItems) and not LocalPlayer.InOwnedPlot.Value) then
+                                    for _, child in pairs(v22:GetChildren()) do
+                                        if child:IsA("TouchInterest") then
+                                            child:Destroy()
+                                        end
+                                    end
+
+                                    local parent2 = v22.Parent
+
+                                    if parent2 then
+                                        local v23 = tbl12.FindNicePart(parent2)
+
+                                        if v23 then
+                                            tbl12.Grab(v23)
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end)
+        end,
+    })
+
+    Antis:AddToggle("AntiInputLag", {
+        Text = "Anti Sticky-Exploit",
+        Default = false,
+        Tooltip = "Anti Blob-kill, etc.",
+        Callback = function(arg)
+            tbl12.SetRuntimeToggle("AntiInputLag", arg)
+        end,
+    })
+
+    Antis:AddToggle("AntiSnowball", {
+        Text = "Anti Snowball",
+        Default = false,
+        Tooltip = "Prevents you from getting snowballed",
+        Callback = function(arg)
+            tbl12.SetRuntimeToggle("AntiSnowball", arg)
+        end,
+    })
+
+    Antis:AddToggle("AutoReset", {
+        Text = "Auto Reset",
+        Default = true,
+        Tooltip = "Checks for kick frame and resets when needed",
+        Callback = function(autoReset)
+            tbl8.AutoReset = autoReset
+        end,
+    })
+end
+
+do
+    local Config = Tabs.Anti:AddRightGroupbox("Config", "settings")
+
+    Config:AddToggle("AutoLeave", {
+        Text = "Auto Leave",
+        Default = true,
+        Tooltip = "Leaves after four detected kick flags instead of continuing to reset",
+        Callback = function(autoLeave)
+            tbl8.AutoLeave = autoLeave
+        end,
+    })
+
+    Config:AddDivider("Anti Net-Owner")
+
+    Config:AddDropdown("AITDropdown", {
+        Values = {
+            "FoodHamburger",
+            "InstrumentDrumBongos",
+            "InstrumentBrassTrumpet",
+            "InstrumentBrassBugle",
+            "InstrumentVoiceMicrophone",
+            "InstrumentWoodwindOcarina",
+            "InstrumentGuitarUkulele",
+            "InstrumentGuitarLyre",
+            "InstrumentGuitarBanjo",
+            "InstrumentGuitarAcoustic",
+            "CupMugBrown",
+            "CupMugWhite",
+            "FoodBanana",
+            "FoodBread",
+            "FoodBroccoli",
+            "FoodCakePink",
+            "FoodCoconut",
+            "FoodDippyEgg",
+            "FoodDonut",
+            "FoodFrenchFries",
+            "FoodHotdog",
+            "FoodMayonnaise",
+            "FoodMeatStick",
+            "FoodMushroomPoison",
+            "FoodPizzaCheese",
+            "FoodPizzaPepperoni",
+            "FoodSodaCan",
+            "PoopPile",
+            "PoopPileSparkle",
+        },
+        Default = 1,
+        Multi = false,
+        Text = "Type",
+        Tooltip = "What interactable item will you use when doing anti-Net Owner",
+        Callback = function(antiInputType)
+            tbl9.AntiInputType = antiInputType
+        end,
+    })
+
+    Config:AddSlider("AntiInpLagDel", {
+        Text = "Grab & Drop Delay",
+        Default = 0.05,
+        Min = 0,
+        Max = 0.3,
+        Suffix = " sec",
+        Rounding = 2,
+        Callback = function(inputLgDelay)
+            tbl9.InputLgDelay = inputLgDelay
+        end,
+    })
+
+    Config:AddLabel("Below 0.05 can cause high ping")
+
+    Config:AddSlider("ItemTransAK", {
+        Text = "Item Transparency",
+        Default = tbl9.AILTransparency,
+        Min = 0,
+        Max = 1,
+        Rounding = 2,
+        Callback = function(ailTransparency)
+            tbl9.AILTransparency = ailTransparency
+        end,
+    })
+
+    Config:AddDivider("Anti-Kick")
+
+    Config:AddDropdown("AntiKickTool", {
+        Text = "Select Anti-Kick Tool",
+        Values = AntiKickToolDisplay,
+        Default = KickCfg.antiKickToolName,
+        Searchable = true,
+        Tooltip = "Katana / Pickaxe / Shuriken / Cleaver etc.",
+        Callback = function(v)
+            if type(v) == "string" then
+                KickCfg.antiKickToolName = v
+                if shurikenAntiKickActive then
+                    stopAntiKick()
+                    task.wait(0.1)
+                    startAntiKick(v)
+                end
+            end
+        end,
+    })
+
+    Config:AddDropdown("AKPosDropdown", {
+        Text = "Anti-Kick Position",
+        Values = { "Back", "Head", "Chest" },
+        Default = KickCfg.antiKickPosName,
+        Multi = false,
+        Tooltip = "Where the anti-kick tool sticks on your character",
+        Callback = function(v)
+            if type(v) == "string" then
+                KickCfg.antiKickPosName = v
+                if shurikenAntiKickActive then
+                    stopAntiKick()
+                    task.wait(0.1)
+                    startAntiKick(KickCfg.antiKickToolName)
+                end
+            end
+        end,
+    })
+end
+
+do
+    local ak = Tabs.Anti:AddLeftGroupbox("Anti-Kick")
+    ak:AddToggle("AntiKickToolToggle", {
+        Text = "Anti Kick (Select Tool)",
+        Default = false,
+        Callback = function(Value)
+            if Value then
+                startAntiKick(KickCfg.antiKickToolName)
+            else
+                stopAntiKick()
+            end
+            if Toggles.AntiKick and Toggles.AntiKick.Value ~= Value then
+                Toggles.AntiKick:SetValue(Value)
+            end
+        end,
+    })
+    ak:AddToggle("AntiKickESP", {
+        Text = "AntiKick ESP (Rainbow only)",
+        Default = false,
+        Tooltip = "Look unchanged · rainbow highlight only",
+        Callback = function(v)
+            tbl12.SetAntiKickESP(v)
+        end,
+    })
+
+    local ai = Tabs.Anti:AddRightGroupbox("Anti-Input")
+    ai:AddDropdown("AntiInputItem", {
+        Text = "Select Item",
+        Values = AntiInputDisplayItems,
+        Default = "Banjo",
+        Searchable = true,
+        Callback = function(Value)
+            AIConfig.targetToyJP = Value
+            AIConfig.targetToy = AntiInputItemMap[Value] or "InstrumentGuitarBanjo"
+            if AIConfig.loopActive then
+                AI_stopAntiInput()
+                task.wait(0.1)
+                AI_startAntiInput()
+            end
+        end,
+    })
+    ai:AddToggle("AntiInputEnable", {
+        Text = "Enable Anti-Input",
+        Default = false,
+        Callback = function(Value)
+            if Value then
+                AI_startAntiInput()
+            else
+                AI_stopAntiInput()
+            end
+        end,
+    })
+    ai:AddButton({
+        Text = "Delete Current Item",
+        Func = function()
+            AI_destroyExistingToy()
+        end,
+    })
+
+    local prot = Tabs.Anti:AddLeftGroupbox("Protection")
+    prot:AddToggle("AntiGrabToggle", {
+        Text = "Anti Grab",
+        Default = false,
+        Tooltip = "Resonance Anti Grab: struggle spam, anti ragdoll, movement",
+        Callback = function(v)
+            tbl8.AntiGrab = v
+            if not v then
+                tbl7.States["Anti Grab"] = false
+            end
+            if Toggles.AntiGrab and Toggles.AntiGrab.Value ~= v then
+                Toggles.AntiGrab:SetValue(v)
+            end
+        end,
+    })
+    prot:AddDropdown("AntiGrabType", {
+        Text = "Anti-Grab Type",
+        Values = { "Normal", "No Ragdoll", "Anti-Kill", "Escapes Anything, but buggy" },
+        Default = 1,
+        Multi = false,
+        Callback = function(v)
+            if type(v) == "string" then
+                tbl9.AGType = v
+            end
+        end,
+    })
+    prot:AddButton({
+        Text = "Escape Any Grab",
+        Icon = "wand-sparkles",
+        Tooltip = "Spawns a tractor and escapes any grab",
+        Func = function()
+            task.spawn(tbl12.ExtraEscape)
+        end,
+    }):AddKeyPicker("EscapeGrabKey", {
+        Text = "Escape Any Grab",
+        Default = nil,
+        Mode = "Press",
+        NoUI = false,
+        Callback = function()
+            task.spawn(tbl12.ExtraEscape)
+        end,
+    })
+    prot:AddDivider("Blobman Anti Grab")
+    prot:AddToggle("GucciAntiGrabToggle", {
+        Text = "Blobman Anti Grab",
+        Default = false,
+        Tooltip = "Nile Gucci: spawns a vehicle far away, seats you in it and spams anti-ragdoll",
+        Callback = function(v)
+            tbl8.GucciAntiGrab = v
+            if Toggles.GucciAntiGrab and Toggles.GucciAntiGrab.Value ~= v then
+                Toggles.GucciAntiGrab:SetValue(v)
+            end
+        end,
+    }):AddKeyPicker("ToggleGucciAntiGrab", {
+        Default = "None",
+        SyncToggleState = true,
+    })
+end
+
+do
+    local GucciBox = Tabs.Anti:AddRightGroupbox("Gucci", "car")
+
+    GucciBox:AddDropdown("GucciTypeDropdown", {
+        Text = "GUCCI Type",
+        Values = { "Blobman", "Tractor [Invisible]", "Train [Invisible]" },
+        Default = 1,
+        Multi = false,
+        Tooltip = "What vehicle will you sit on during Gucci Anti Grab",
+        Callback = function(v)
+            if type(v) == "string" then
+                tbl9.GucciMethod = v
+            end
+        end,
+    })
+
+    GucciBox:AddToggle("AutoSitBlobman", {
+        Text = "Auto Sit Blobman",
+        Default = false,
+        Tooltip = "Automatically spawns a Blobman and sits you on it",
+        Callback = function(v)
+            tbl8.AutoSitBlobman = v
+            if not v then return end
+            task.spawn(function()
+                while tbl8.AutoSitBlobman and task.wait(0.1) do
+                    if flag11 then break end
+                    pcall(function()
+                        local char, root, hum = tbl12.Char()
+                        if not (char and root and hum and hum.Health > 0) then return end
+                        if hum.SeatPart or LocalPlayer.IsHeld.Value or tbl8.GucciAntiGrab or tbl7.States["Anti Grab"] then return end
+                        local blobman = toysFolder and (toysFolder:FindFirstChild("CreatureBlobman") or toysFolder:FindFirstChild("guchi"))
+                        local seat = blobman and blobman:FindFirstChild("VehicleSeat")
+                        if blobman and seat and seat.Occupant and seat.Occupant ~= hum then
+                            tbl12.DestroyToy(blobman)
+                            blobman = nil
+                        end
+                        if not (blobman and seat) then
+                            blobman = tbl12.SpawnToy("CreatureBlobman")
+                            seat = blobman and blobman:WaitForChild("VehicleSeat", 1)
+                        end
+                        if blobman and seat and (seat.Occupant == nil or seat.Occupant == hum) then
+                            seat:Sit(hum)
+                        end
+                    end)
+                end
+            end)
+        end,
+    })
+end
+
 ThemeManager:SetLibrary(Library)
 SaveManager:SetLibrary(Library)
 ThemeManager:SetFolder("FTAP")
@@ -8779,6 +9706,7 @@ Library:OnUnload(function()
     tbl8.AutoClicker = false
     tbl8.AntiGrab = false
     tbl8.GucciAntiGrab = false
+    tbl8.AutoSitBlobman = false
     if tbl12.FOXRestore then pcall(tbl12.FOXRestore) end
     if tbl12.FOXHighlight then pcall(function() tbl12.FOXHighlight:Destroy() end) end
     tbl7.States["Anti Grab"] = false
@@ -8853,14 +9781,3 @@ for k in pairs(tbl7.NotificationSettings.Events) do
     tbl7.NotificationSettings.Events[k] = true
 end
 print("FTAP loaded")
-
-local AntiKickToolDisplay = {
-    "ToolPickaxe",
-    "ToolCleaver",
-    "ToolCleaver2",
-    "ToolPencil",
-    "NinjaKunai",
-    "NinjaShuriken",
-    "NinjaKatana",
-    "ToolDiggingForkRusty",
-}
