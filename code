@@ -2899,6 +2899,7 @@ local TOOL_CONFIGS = {
 local AK_POSITIONS = {
     Back = { X = 0, Y = 0, Z = 0 },
     InPlayer = { X = 0, Y = -0.3, Z = 0 },
+    Side = { ABS = true, X = -1, Y = -1.7, Z = 0.5, FLAT_Y = 361, OFFSET_X = 195, ANGLE_Z = 90 },
 }
 
 local AntiKickToolDisplay = {
@@ -3032,8 +3033,20 @@ local function StickTool(tool, cfg, toolKey)
     ExpandSticky(tool, cfg, mult)
 
     local posCfg = AK_POSITIONS[KickCfg.antiKickPosName or "Back"] or AK_POSITIONS.Back
-    local attachOffset = CFrame.new((cfg.POS_X or 0) + posCfg.X, (cfg.POS_Y or 0) + posCfg.Y, (cfg.POS_Z or 0) + posCfg.Z)
-    local attachAngle = BuildAttachAngle(cfg)
+    local attachOffset
+    if posCfg.ABS then
+        attachOffset = CFrame.new(posCfg.X, posCfg.Y, posCfg.Z)
+    else
+        attachOffset = CFrame.new((cfg.POS_X or 0) + posCfg.X, (cfg.POS_Y or 0) + posCfg.Y, (cfg.POS_Z or 0) + posCfg.Z)
+    end
+    local attachAngle
+    if posCfg.FLAT_Y then
+        attachAngle = CFrame.Angles(0, math.rad(posCfg.FLAT_Y), 0)
+            * CFrame.Angles(math.rad(posCfg.OFFSET_X or 0), math.rad(posCfg.OFFSET_Y or 0), math.rad(posCfg.OFFSET_Z or 0))
+            * CFrame.Angles(0, 0, math.rad(posCfg.ANGLE_Z or 90))
+    else
+        attachAngle = BuildAttachAngle(cfg)
+    end
     local attachCombined = attachOffset * attachAngle
     local targetCFrame = firePart.CFrame * attachCombined
     pcall(function() tool:PivotTo(targetCFrame) end)
@@ -9418,10 +9431,10 @@ do
 
     akMount:AddDropdown("AKPosDropdown", {
         Text = "Anti-Kick Position",
-        Values = { "Back", "InPlayer" },
+        Values = { "InPlayer", "Back", "Side" },
         Default = KickCfg.antiKickPosName,
         Multi = false,
-        Tooltip = "Back = mount like the tool preset (Cleaver/Pickaxe style), InPlayer = inside your character (Resonance 2.10 style)",
+        Tooltip = "InPlayer = inside your character (Resonance 2.10), Back = on your back like the Pickaxe, Side = at your side like the Cleaver (any tool)",
         Callback = function(v)
             if type(v) == "string" then
                 KickCfg.antiKickPosName = v
