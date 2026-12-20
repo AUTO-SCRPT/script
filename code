@@ -4854,6 +4854,7 @@ do
                         pclD.From = k.CFrame
                         pclD.Target = k.CFrame
                         pclD.LastUpdate = tick()
+                    end
 
                     tbl12.UpdatePCLDESP(k)
                 else
