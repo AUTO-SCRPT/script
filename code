@@ -2898,14 +2898,19 @@ local TOOL_CONFIGS = {
 
 local AK_POSITIONS = {
     Back = { X = 0, Y = 0, Z = 0 },
+    Cleaver2 = { X = 0, Y = -1, Z = 0.5 },
     Head = { X = 0, Y = 1.5, Z = 0 },
     Chest = { X = 0, Y = 0, Z = -1.2 },
 }
 
 local AntiKickToolDisplay = {
     "NinjaShuriken",
+    "NinjaKunai",
+    "NinjaKatana",
     "ToolCleaver2",
     "ToolPickaxe",
+    "ToolPencil",
+    "ToolDiggingForkRusty",
 }
 
 local KickCfg = {
@@ -3250,7 +3255,7 @@ local ToolESP = {
         SpookyCandle1 = true,
         PencilDDD = true,
     },
-}
+    }
 
 local function GetRainbowColor(offset)
     local t = tick() * 0.5 + (offset or 0)
@@ -7686,7 +7691,6 @@ do
 
     local apply = Tabs.Tergit:AddLeftGroupbox("Apply", "dock")
     apply:AddToggle("LoopApplyMethodTSel", {
-        Text = "Loop Apply Method Selected",
         Default = false,
         Tooltip = "Keeps applying selected methods to selected players",
         Callback = function(v)
@@ -9400,7 +9404,7 @@ do
         Values = AntiKickToolDisplay,
         Default = KickCfg.antiKickToolName,
         Searchable = true,
-        Tooltip = "NinjaShuriken / ToolCleaver2 / ToolPickaxe",
+        Tooltip = "NinjaShuriken / NinjaKunai / NinjaKatana / ToolCleaver2 / ToolPickaxe / ToolPencil / ToolDiggingForkRusty",
         Callback = function(v)
             if type(v) == "string" then
                 KickCfg.antiKickToolName = v
@@ -9415,7 +9419,7 @@ do
 
     akMount:AddDropdown("AKPosDropdown", {
         Text = "Anti-Kick Position",
-        Values = { "Back", "Head", "Chest" },
+        Values = { "Back", "Cleaver2", "Head", "Chest" },
         Default = KickCfg.antiKickPosName,
         Multi = false,
         Tooltip = "Where the anti-kick tool sticks on your character",
