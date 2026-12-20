@@ -2903,14 +2903,9 @@ local AK_POSITIONS = {
 }
 
 local AntiKickToolDisplay = {
-    "ToolPickaxe",
-    "ToolCleaver",
-    "ToolCleaver2",
-    "ToolPencil",
-    "NinjaKunai",
     "NinjaShuriken",
-    "NinjaKatana",
-    "ToolDiggingForkRusty",
+    "ToolCleaver2",
+    "ToolPickaxe",
 }
 
 local KickCfg = {
@@ -9395,14 +9390,17 @@ do
         end,
     })
 
-    Config:AddDivider("Anti-Kick")
+end
 
-    Config:AddDropdown("AntiKickTool", {
+do
+    local akMount = Tabs.Anti:AddRightGroupbox("Anti-Kick Mount", "anchor")
+
+    akMount:AddDropdown("AntiKickTool", {
         Text = "Select Anti-Kick Tool",
         Values = AntiKickToolDisplay,
         Default = KickCfg.antiKickToolName,
         Searchable = true,
-        Tooltip = "Katana / Pickaxe / Shuriken / Cleaver etc.",
+        Tooltip = "NinjaShuriken / ToolCleaver2 / ToolPickaxe",
         Callback = function(v)
             if type(v) == "string" then
                 KickCfg.antiKickToolName = v
@@ -9415,7 +9413,7 @@ do
         end,
     })
 
-    Config:AddDropdown("AKPosDropdown", {
+    akMount:AddDropdown("AKPosDropdown", {
         Text = "Anti-Kick Position",
         Values = { "Back", "Head", "Chest" },
         Default = KickCfg.antiKickPosName,
