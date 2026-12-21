@@ -230,7 +230,6 @@ local PacketInterval = 1
 local PacketText = "tanpopo"
 
 local tbl12 = {}
-local tbl14 = {}
 local charCache = setmetatable({}, { __mode = "k" })
 
 local function GetHRH(char)
@@ -2660,6 +2659,7 @@ local function spawnBHPreview(inputName)
         end
     end)
 end
+
 function tbl12.FormatPlayer(arg, arg2, arg3)
     local plr
     if type(arg) ~= "string" then plr = arg else plr = Players:FindFirstChild(arg) end
@@ -5294,7 +5294,8 @@ do
             if flag11 or not arg then
                 return
             end
-                        if tbl16.BlackHoles[arg] then
+
+            if tbl16.BlackHoles[arg] then
                 return tbl16.BlackHoles[arg]
             end
             local hole = arg:WaitForChild("Hole", 1.5)
@@ -7982,6 +7983,7 @@ local function makePlayerDropdown(groupbox, name, selectedTable)
     end)
     return dd
 end
+
 do
     tbl7.TargetMethods = { Kick = true }
 
@@ -9019,297 +9021,343 @@ do
         end
     end)
 
-    do
-        local GucciState = nil
-        local GucciRunning = false
-        local GucciGeneration = 0
+    local GucciRoot = nil
+    local GucciHead = nil
 
-        local function GucciRestoreHumanoid(state)
-            local humanoid = state and state.Hum
-            if not humanoid or not humanoid.Parent then
-                return
-            end
-            if humanoid.SeatPart == state.Seat or not humanoid.SeatPart then
-                humanoid.Sit = false
-            end
-            if humanoid.SetStateEnabled then
-                pcall(function()
-                    humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, state.Jumping ~= false)
-                end)
+    local function GucciOwnerboat(arg)
+        if not arg then
+            return nil
+        end
+        pcall(function()
+            SetNetworkOwner:FireServer(arg, arg.CFrame)
+        end)
+        if arg:FindFirstChild("PartOwner") and arg.PartOwner.Value == LocalPlayer.Name then
+            return arg.PartOwner
+        end
+        return nil
+    end
+
+    local function GucciDestroy()
+        if toysFolder then
+            for _, v27 in ipairs(toysFolder:GetChildren()) do
+                if v27.Name == "guchi" or v27.Name == "CreatureBlobman" or v27.Name == "TractorGreen" or v27.Name == "SantaSleigh" then
+                    v27.Name = "guchi_deleted"
+                    tbl12.DestroyToy(v27)
+                end
             end
         end
-
-        local function GucciDestroyState(state)
-            if not state then
-                return
-            end
-            for _, connection in ipairs(state.Connections) do
-                if connection then
-                    pcall(function() connection:Disconnect() end)
-                end
-            end
-            table.clear(state.Connections)
-            GucciRestoreHumanoid(state)
-            for part, saved in pairs(state.SavedParts) do
-                if part.Parent then
-                    part.Transparency = saved.Transparency
-                    part.CanCollide = saved.CanCollide
-                end
-            end
-            if state.Vehicle then
-                tbl7.ToyAuraReserved[state.Vehicle] = state.Reserved
-                if state.Spawned then
-                    tbl7.ToyAuraReserved[state.Vehicle] = nil
-                    tbl12.DestroyToy(state.Vehicle)
-                end
-            end
-            if GucciState == state then
-                GucciState = nil
-            end
-        end
-
-        local function GucciCleanup()
-            if GucciState then
-                GucciDestroyState(GucciState)
-            end
-            GucciState = nil
-        end
-
-        local function GucciSaveAndHide(state)
-            local function savePart(part)
-                if not part or state.SavedParts[part] then
-                    return
-                end
-                state.SavedParts[part] = {
-                    Transparency = part.Transparency,
-                    CanCollide = part.CanCollide,
-                }
-                part.Transparency = 1
-                part.CanCollide = false
-            end
-            if state.Type == "Train" then
-                savePart(state.Seat)
-            else
-                for _, part in ipairs(state.Vehicle:GetDescendants()) do
-                    if part:IsA("BasePart") then
-                        savePart(part)
-                    end
-                end
-                savePart(state.Seat)
-            end
-        end
-
-        local function GucciWatch(state)
-            local function watchChild(child)
-                if GucciState ~= state then
-                    return
-                end
-                if child.Name == "SeatWeld" then
-                    pcall(function() child.Enabled = false end)
-                    pcall(function() child:Destroy() end)
-                    state.Escaped = true
-                elseif child:IsA("LocalScript") and child.Name:lower():find("control") then
-                    pcall(function() child.Enabled = false end)
-                    pcall(function() child:Destroy() end)
-                end
-            end
-            table.insert(state.Connections, state.Seat.ChildAdded:Connect(watchChild))
-            table.insert(state.Connections, state.Vehicle.DescendantAdded:Connect(function(child)
-                if child.Name == "SeatWeld" then
-                    watchChild(child)
-                end
-            end))
-            table.insert(state.Connections, state.Char.ChildAdded:Connect(function(child)
-                if child:IsA("LocalScript") and child.Name:lower():find("control") then
-                    watchChild(child)
-                end
-            end))
-        end
-
-        local function GucciCreateState(kind, char, root, humanoid)
-            local vehicle
-            local seat
-            local spawned = kind ~= "Train"
-            if spawned then
-                vehicle = tbl12.SpawnToy(kind, CFrame.new(100000, 500000, 0), 2, true)
-                if not vehicle then
-                    return nil
-                end
-                seat = vehicle:FindFirstChild("VehicleSeat") or vehicle:FindFirstChildWhichIsA("Seat")
-                if not seat then
-                    seat = vehicle:WaitForChild("VehicleSeat", 1)
-                end
-            else
-                local map = Workspace:FindFirstChild("Map")
-                local alwaysHere = map and map:FindFirstChild("AlwaysHereTweenedObjects")
-                local train = alwaysHere and alwaysHere:FindFirstChild("Train")
-                local object = train and train:FindFirstChild("Object")
-                vehicle = object and object:FindFirstChild("ObjectModel")
-                seat = vehicle and vehicle:FindFirstChildWhichIsA("Seat")
-            end
-            if not vehicle or not seat or not vehicle.Parent or not seat.Parent then
-                if spawned and vehicle then
-                    tbl12.DestroyToy(vehicle)
-                end
-                return nil
-            end
-            local jumping = true
-            pcall(function()
-                jumping = humanoid:GetStateEnabled(Enum.HumanoidStateType.Jumping)
-            end)
-            local state = {
-                Vehicle = vehicle,
-                Seat = seat,
-                Char = char,
-                Root = root,
-                Hum = humanoid,
-                Type = kind,
-                Spawned = spawned,
-                Reserved = tbl7.ToyAuraReserved[vehicle],
-                Connections = {},
-                SavedParts = {},
-                Jumping = jumping,
-            }
-            tbl7.ToyAuraReserved[vehicle] = true
-            return state
-        end
-
-        local function GucciPrepareState(state)
-            GucciState = state
-            GucciSaveAndHide(state)
-            GucciWatch(state)
-            state.Hum.Sit = false
-            if RagdollRemote and state.Root then
-                pcall(function() RagdollRemote:FireServer(state.Root, 0) end)
-            end
-            pcall(function() state.Seat:Sit(state.Hum) end)
-        end
-
-        local function GucciMaintainState(state)
-            if not state.Root.Parent or not state.Hum.Parent or state.Hum.Health <= 0 then
-                GucciDestroyState(state)
-                return
-            end
-            if state.Seat.Occupant ~= state.Hum then
-                pcall(function() state.Seat:Sit(state.Hum) end)
-            end
-            if RagdollRemote then
-                pcall(function() RagdollRemote:FireServer(state.Root, 0) end)
-            end
-        end
-
-        local function GucciLoop(generation)
-            while GucciRunning and generation == GucciGeneration and not flag11 and tbl8.GucciAntiGrab do
-                task.wait()
-                local char, root, humanoid = tbl12.Char()
-                local kind = tbl9.GucciType or "CreatureBlobman"
-                local ragdolled = humanoid and humanoid:FindFirstChild("Ragdolled")
-                local held = LocalPlayer.IsHeld and LocalPlayer.IsHeld.Value
-                if GucciState then
-                    if GucciState.Type ~= kind or GucciState.Char ~= char
-                        or not GucciState.Vehicle.Parent or not GucciState.Seat.Parent
-                        or not root or not humanoid or humanoid.Health <= 0 or held then
-                        GucciDestroyState(GucciState)
-                    else
-                        if GucciState and GucciState.Seat.Occupant and GucciState.Seat.Occupant ~= humanoid then
-                            GucciDestroyState(GucciState)
-                        else
-                            GucciMaintainState(GucciState)
-                        end
-                    end
-                elseif char and root and humanoid and humanoid.Health > 0 and ragdolled
-                    and not held and not ragdolled.Value then
-                    local state = GucciCreateState(kind, char, root, humanoid)
-                    if state then
-                        GucciPrepareState(state)
-                    end
-                end
-            end
-            if generation == GucciGeneration then
-                GucciCleanup()
-                GucciRunning = false
-            end
-        end
-
-        tbl12.SetGucciAntiGrab = function(value)
-            local enabled = value and not flag11
-            tbl8.GucciAntiGrab = enabled
-            if Toggles.GucciAntiGrab and Toggles.GucciAntiGrab.Value ~= enabled then
-                Toggles.GucciAntiGrab:SetValue(enabled)
-            end
-            if not enabled then
-                GucciGeneration = GucciGeneration + 1
-                GucciRunning = false
-                GucciCleanup()
-                return
-            end
-            if GucciRunning then
-                return
-            end
-            GucciGeneration = GucciGeneration + 1
-            local generation = GucciGeneration
-            GucciRunning = true
-            task.spawn(function()
-                local ok, err = pcall(GucciLoop, generation)
-                if generation == GucciGeneration then
-                    GucciRunning = false
-                    GucciCleanup()
-                end
-                if not ok then
-                    warn("[GUCCI Anti Grab] " .. tostring(err))
-                    if generation == GucciGeneration then
-                        tbl8.GucciAntiGrab = false
-                        if Toggles.GucciAntiGrab then
-                            Toggles.GucciAntiGrab:SetValue(false)
-                        end
-                    end
-                end
-            end)
-        end
-
-        tbl14.Sit = function()
-            local char, root, humanoid = tbl12.Char()
-            if not (char and root and humanoid and humanoid.Health > 0) then
-                return
-            end
-            if humanoid.SeatPart or tbl8.GucciAntiGrab or tbl7.States["Anti Grab"] then
-                return
-            end
-            local folder = Workspace:FindFirstChild(LocalPlayer.Name .. "SpawnedInToys") or toysFolder
-            local blobman = folder and folder:FindFirstChild("CreatureBlobman")
-            local seat = blobman and (blobman:FindFirstChild("VehicleSeat") or blobman:FindFirstChildWhichIsA("Seat"))
-            local available = seat and (seat.Occupant == nil or seat.Occupant == humanoid)
-            if blobman and seat and not available then
-                tbl12.DestroyToy(blobman)
-                blobman = nil
-                seat = nil
-                available = nil
-            end
-            if not (blobman and available) then
-                blobman = tbl12.SpawnToy("CreatureBlobman")
-                seat = blobman and (blobman:FindFirstChild("VehicleSeat") or blobman:WaitForChild("VehicleSeat", 1))
-                available = seat and (seat.Occupant == nil or seat.Occupant == humanoid)
-            end
-            if not (blobman and seat and available) then
-                if blobman then
-                    tbl12.DestroyToy(blobman)
-                end
-                return
-            end
-            local savedRoot = root.CFrame
-            local started = tick()
-            while tick() - started < 1 do
-                pcall(function() seat:Sit(humanoid) end)
-                task.wait()
-                if not root.Parent then
-                    break
-                end
-            end
-            if root.Parent then
-                tbl12.Teleport(root, savedRoot)
+        local char = LocalPlayer.Character
+        if char then
+            local v27, v28, v29 = GetHRH(char)
+            if v28 and v29 and v29.Health > 0 then
+                v28.Anchored = false
+                v28.Velocity = Vector3.zero
+                v29.Sit = true
+                task.wait(0.05)
+                v29.Sit = false
             end
         end
     end
+
+    local function GucciNewToy(arg, arg2)
+        if not arg or not arg2 then
+            return nil
+        end
+        local can = LocalPlayer:FindFirstChild("CanSpawnToy")
+        while can and not can.Value do
+            task.wait()
+        end
+        local now2 = tick()
+        local v26 = nil
+        task.spawn(function()
+            while true do
+                task.spawn(function()
+                    pcall(function()
+                        SpawnToyRF:InvokeServer(arg, arg2, Vector3.zero)
+                    end)
+                end)
+                task.wait(0.1)
+                if v26 or tick() - now2 > 1.5 then
+                    break
+                end
+            end
+        end)
+        local inv, inv2 = tbl12.GetInventory(LocalPlayer)
+        if inv2 then
+            v26 = inv2:WaitForChild(arg, 1.5)
+            return v26
+        end
+        if toysFolder then
+            v26 = toysFolder:WaitForChild(arg, 1.5)
+        end
+        return v26
+    end
+
+    local function Gucci()
+        GucciDestroy()
+
+        local char = LocalPlayer.Character
+        if not char then
+            return nil
+        end
+        local v27, v28, v29 = GetHRH(char)
+
+        if tbl9.GucciType == "CreatureBlobman" and v28 and v29 and v29.Health > 0 and v29:FindFirstChild("Ragdolled") and not v29.Ragdolled.Value then
+            local CreatureBlobman = GucciNewToy("CreatureBlobman", CFrame.new(0, 1000000, 20))
+
+            if CreatureBlobman then
+                CreatureBlobman.Name = "guchi"
+
+                local vehicleSeat = CreatureBlobman:WaitForChild("VehicleSeat", 1)
+                local head = CreatureBlobman:WaitForChild("Head", 1)
+                local humanoidRootPart = CreatureBlobman:WaitForChild("HumanoidRootPart", 1)
+
+                if vehicleSeat and head and humanoidRootPart then
+                    vehicleSeat.Anchored = true
+                    local flag7 = true
+
+                    task.spawn(function()
+                        while task.wait() and flag7 and vehicleSeat and vehicleSeat.Parent and v28 and v29 and v29.Health > 0 do
+                            v28.Anchored = true
+                            pcall(function()
+                                RagdollRemote:FireServer(v28, 0)
+                            end)
+                            for _, v30 in ipairs(char:GetChildren()) do
+                                if v30.Name == "LocalCreatureControl" then
+                                    v30.Enabled = false
+                                end
+                            end
+                        end
+                    end)
+
+                    while v29 and v29.Health > 0 and vehicleSeat and vehicleSeat.Parent and not vehicleSeat.Occupant do
+                        vehicleSeat:Sit(v29)
+                        task.wait()
+                    end
+
+                    if v29 and v29.Health > 0 and vehicleSeat and vehicleSeat.Parent and vehicleSeat.Occupant == v29 then
+                        v29.Sit = false
+                    end
+
+                    local now2 = tick()
+
+                    while true do
+                        GucciOwnerboat(humanoidRootPart)
+                        task.wait()
+                        if not head or not head.Parent or (head:FindFirstChild("PartOwner") and head.PartOwner.Value == LocalPlayer.Name) or not v29 or v29.Health < 0 or tick() - now2 > 1 then
+                            break
+                        end
+                    end
+
+                    flag7 = false
+
+                    if v28 and v29 and v29.Health > 0 then
+                        v28.Velocity = Vector3.zero
+                        v28.Anchored = false
+                    end
+
+                    if vehicleSeat and vehicleSeat.Parent then
+                        return vehicleSeat
+                    end
+                end
+            end
+        elseif tbl9.GucciType == "TractorGreen" and v28 and v29 and v29.Health > 0 and v29:FindFirstChild("Ragdolled") and not v29.Ragdolled.Value then
+            local TractorGreen = GucciNewToy("TractorGreen", CFrame.new(0, 1000000, 20))
+
+            if TractorGreen then
+                TractorGreen.Name = "guchi"
+
+                local vehicleSeat = TractorGreen:WaitForChild("VehicleSeat", 1)
+                local axel1 = TractorGreen:WaitForChild("Axel1", 1)
+                local tractorRoot = TractorGreen:FindFirstChild("HumanoidRootPart") or TractorGreen:FindFirstChild("Part")
+
+                if vehicleSeat and axel1 then
+                    vehicleSeat.Anchored = true
+                    local flag7 = true
+
+                    task.spawn(function()
+                        while task.wait() and flag7 and vehicleSeat and vehicleSeat.Parent and v28 and v29 and v29.Health > 0 do
+                            v28.Anchored = true
+                            pcall(function()
+                                RagdollRemote:FireServer(v28, 0)
+                            end)
+                        end
+                    end)
+
+                    vehicleSeat:Sit(v29)
+
+                    while v29 and v29.Health > 0 and vehicleSeat and vehicleSeat.Parent and not vehicleSeat.Occupant do
+                        vehicleSeat:Sit(v29)
+                        task.wait()
+                    end
+
+                    if v29 and v29.Health > 0 and vehicleSeat and vehicleSeat.Parent and vehicleSeat.Occupant == v29 then
+                        v29.Sit = false
+                    end
+
+                    local now2 = tick()
+
+                    while true do
+                        local v30 = GucciOwnerboat(tractorRoot)
+                        task.wait()
+                        if not tractorRoot or not tractorRoot.Parent or v30 or not v29 or v29.Health < 0 or tick() - now2 > 1 then
+                            break
+                        end
+                    end
+
+                    task.wait(0.1)
+                    flag7 = false
+
+                    if v28 and v29 and v29.Health > 0 then
+                        v28.Velocity = Vector3.zero
+                        v28.Anchored = false
+                    end
+
+                    if vehicleSeat and vehicleSeat.Parent then
+                        return vehicleSeat
+                    end
+                end
+            end
+        elseif tbl9.GucciType == "SantaSleigh" and v28 and v29 and v29.Health > 0 and v29:FindFirstChild("Ragdolled") and not v29.Ragdolled.Value then
+            local sleigh = GucciNewToy("SantaSleigh", CFrame.new(0, 1000000, 20))
+
+            if sleigh then
+                sleigh.Name = "guchi"
+                local vehicleSeat = sleigh:WaitForChild("VehicleSeat", 2)
+                local rootPart = sleigh:FindFirstChild("HumanoidRootPart") or sleigh:FindFirstChild("Part")
+
+                if vehicleSeat then
+                    vehicleSeat.Anchored = true
+                    local flag7 = true
+
+                    task.spawn(function()
+                        while task.wait() and flag7 and vehicleSeat.Parent and v28 and v29 and v29.Health > 0 do
+                            v28.Anchored = true
+                            pcall(function()
+                                RagdollRemote:FireServer(v28, 0)
+                            end)
+                        end
+                    end)
+
+                    while v29 and v29.Health > 0 and vehicleSeat.Parent and not vehicleSeat.Occupant do
+                        vehicleSeat:Sit(v29)
+                        task.wait()
+                    end
+
+                    if v29 and v29.Health > 0 and vehicleSeat.Parent and vehicleSeat.Occupant == v29 then
+                        v29.Sit = false
+                    end
+
+                    local now2 = tick()
+
+                    while true do
+                        GucciOwnerboat(rootPart)
+                        task.wait()
+                        if not rootPart or not rootPart.Parent or not v29 or v29.Health < 0 or tick() - now2 > 1 then
+                            break
+                        end
+                    end
+
+                    flag7 = false
+
+                    if v28 and v29 and v29.Health > 0 then
+                        v28.Velocity = Vector3.zero
+                        v28.Anchored = false
+                    end
+
+                    if vehicleSeat.Parent then
+                        return vehicleSeat
+                    end
+                end
+            end
+        elseif tbl9.GucciType == "Train" and v28 and v29 and v29.Health > 0 and v29:FindFirstChild("Ragdolled") and not v29.Ragdolled.Value then
+            local map = Workspace:FindFirstChild("Map")
+            local alwaysHere = map and map:FindFirstChild("AlwaysHereTweenedObjects")
+            local train = alwaysHere and alwaysHere:FindFirstChild("Train")
+            local trainObject = train and train:FindFirstChild("Object")
+            local objectModel = trainObject and trainObject:FindFirstChild("ObjectModel")
+
+            if objectModel then
+                local tbl19 = {}
+                local v30 = nil
+
+                for _, v31 in ipairs(objectModel:GetChildren()) do
+                    if v31.Name == "Seat" and not v31.Occupant then
+                        table.insert(tbl19, v31)
+                    end
+                end
+
+                if #tbl19 > 0 then
+                    local n13 = math.random(1, #tbl19)
+
+                    for k, v31 in ipairs(tbl19) do
+                        if k == n13 then
+                            v30 = v31
+                        end
+                    end
+
+                    if v30 then
+                        local cFrame = v28.CFrame
+                        local connection = nil
+
+                        connection = RunService.Heartbeat:Connect(function()
+                            task.wait(0.1)
+                            v30:Sit(v29)
+                            pcall(function()
+                                RagdollRemote:FireServer(v28, 0)
+                            end)
+                            connection:Disconnect()
+                            v30:Sit(v29)
+                        end)
+
+                        task.wait(0.3)
+
+                        if v28 and v29 and v29.Health > 0 then
+                            tbl12.Teleport(v28, cFrame, CFrame.new(0, 0, 0))
+                        end
+
+                        if v30 and v30.Parent then
+                            return v30
+                        end
+                    end
+                end
+            elseif tbl8.GucciAntiGrab then
+                if Toggles.GucciAntiGrab then
+                    Toggles.GucciAntiGrab:SetValue(false)
+                end
+            end
+        end
+
+        return nil
+    end
+
+    task.spawn(function()
+        while task.wait() do
+            if flag11 then break end
+            if not tbl8.GucciAntiGrab then continue end
+            local char = LocalPlayer.Character
+            if char then
+                local v27, v28, v29 = GetHRH(char)
+
+                if v28 and v29 and v29.Health > 0 and v29:FindFirstChild("Ragdolled") and not v29.Ragdolled.Value and not LocalPlayer.IsHeld.Value then
+                    local v30 = Gucci()
+
+                    if v30 and v28 then
+                        pcall(function()
+                            RagdollRemote:FireServer(v28, 0.1)
+                        end)
+
+                        while tbl8.GucciAntiGrab and v29 and v29.Health > 0 and v29:FindFirstChild("Ragdolled") and not v29.Ragdolled.Value and not LocalPlayer.IsHeld.Value and v30 and v30.Parent do
+                            task.wait()
+                        end
+
+                    end
+
+                    GucciDestroy()
+                end
+            end
+        end
+    end)
 end
 
 do
@@ -10351,7 +10399,7 @@ do
 
     GucciBox:AddDropdown("GucciTypeDropdown", {
         Text = "GUCCI Type",
-        Values = { "Blobman", "Tractor [Invisible]", "Train [Invisible]", "Sleigh [Invisible]" },
+        Values = { "Blobman", "Tractor [Invisible]", "Train [Invisible]" },
         Default = 1,
         Multi = false,
         Tooltip = "What vehicle will you sit on during Gucci Anti Grab",
@@ -10372,19 +10420,34 @@ do
         end,
     })
 
-    GucciBox:AddToggle("AutoSeatBlobman", {
+    GucciBox:AddToggle("AutoSitBlobman", {
         Text = "Auto Sit Blobman",
         Default = false,
         Tooltip = "Automatically spawns a Blobman and sits you on it",
         Callback = function(v)
-            tbl8.AutoSeatBlobman = v
             tbl8.AutoSitBlobman = v
-            if not v then
-                return
-            end
+            if not v then return end
             task.spawn(function()
-                while tbl8.AutoSeatBlobman and not flag11 and task.wait(0.1) do
-                    tbl14.Sit()
+                while tbl8.AutoSitBlobman and task.wait(0.1) do
+                    if flag11 then break end
+                    pcall(function()
+                        local char, root, hum = tbl12.Char()
+                        if not (char and root and hum and hum.Health > 0) then return end
+                        if hum.SeatPart or LocalPlayer.IsHeld.Value or tbl8.GucciAntiGrab or tbl7.States["Anti Grab"] then return end
+                        local blobman = toysFolder and (toysFolder:FindFirstChild("CreatureBlobman") or toysFolder:FindFirstChild("guchi"))
+                        local seat = blobman and blobman:FindFirstChild("VehicleSeat")
+                        if blobman and seat and seat.Occupant and seat.Occupant ~= hum then
+                            tbl12.DestroyToy(blobman)
+                            blobman = nil
+                        end
+                        if not (blobman and seat) then
+                            blobman = tbl12.SpawnToy("CreatureBlobman")
+                            seat = blobman and blobman:WaitForChild("VehicleSeat", 1)
+                        end
+                        if blobman and seat and (seat.Occupant == nil or seat.Occupant == hum) then
+                            seat:Sit(hum)
+                        end
+                    end)
                 end
             end)
         end,
@@ -10526,7 +10589,6 @@ end
 
 Library:OnUnload(function()
     flag11 = true
-    if tbl12.SetGucciAntiGrab then pcall(tbl12.SetGucciAntiGrab, false) end
     lagger = false
     PacketLagg = false
     CrazyLineEnabled = false
@@ -10540,7 +10602,6 @@ Library:OnUnload(function()
     tbl8.CounterAttack = false
     tbl8.LoopTP = false
     tbl8.OtherInvCollisions = false
-    tbl8.AutoSeatBlobman = false
     tbl8.AutoSitBlobman = false
     if tbl12.FOXRestore then pcall(tbl12.FOXRestore) end
     if tbl12.FOXHighlight then pcall(function() tbl12.FOXHighlight:Destroy() end) end
